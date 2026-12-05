@@ -8,6 +8,7 @@
 #include "cave_carver.h"
 #include "common.h"
 #include "lake_map.h"
+#include "river_map.h"
 #include "terrain_edits.h"
 #include "termite_mounds.h"
 
@@ -75,6 +76,18 @@ public:
 	double surface_warp = 0.0;
 	double surface_ridge = 0.0;
 	double surface_power = 1.0;
+	// How strongly the slope so far damps each finer octave of the surface (0: plain FBm): ridges
+	// stay sharp and valleys smooth and branching, as water wears real ground.
+	double surface_erosion = 0.0;
+	// The map's landform (`Landform`) and what it set: a basin's middle, reach and depth, the
+	// depth of the pond hollows, how deep the rivers cut, and wetness added where the hollows fill.
+	int landform = 0;
+	Vector2 basin_center;
+	double basin_radius = 0.0;
+	double basin_depth = 0.0;
+	double pond_depth = 0.0;
+	double river_scale = 1.0;
+	double lake_wetness = 0.0;
 	double region_strength = 0.0;
 	double region_lowland = 0.2;
 	double region_ridge = 0.0;
@@ -89,6 +102,8 @@ public:
 	Ref<CaveCarver> caves;
 	// The lakes on the ground (`LakeMap`), built once a map; none on most kinds of world.
 	Ref<LakeMap> lakes;
+	// The rivers (`RiverMap`): their channels cut the surface, their water fills them.
+	Ref<RiverMap> rivers;
 	BiomeList land_biomes;
 	double land_patch_size = 400.0;
 	// Whether the map raises termite mounds (some land kind lists them, and the map lets it),
@@ -150,7 +165,30 @@ public:
 	double get_land_patch_size() const { return land_patch_size; }
 
 	// The surface.
+	enum Landform {
+		LANDFORM_ROLLING,
+		LANDFORM_BASIN,
+		LANDFORM_MESA,
+		LANDFORM_RIDGES,
+		LANDFORM_CANYON,
+		LANDFORM_PONDS,
+		LANDFORM_COUNT,
+	};
+	static constexpr double EROSION_STEP = 0.02;
+	// Brings the noise's slope (about 2 at its steepest) to about 1, as the eroded noise wants.
+	static constexpr double EROSION_SLOPE = 0.45;
+	// How far a land kind's border wanders from its smooth line, and how wide it blends.
+	static constexpr double BORDER_JITTER = 6.0;
+	static constexpr double BORDER_BLEND = 10.0;
 	double sample_open_terrain_height(double world_x, double world_z) const;
+	// The height noise at a point, worn by `surface_erosion`.
+	double surface_noise(double p_world_x, double p_world_z) const;
+	// A basin or the pond hollows taken out of a height.
+	double landform_height(double p_height, double p_world_x, double p_world_z) const;
+	// Rolls the map's landform from its seed (`p_choice` below 0), or sets the one chosen.
+	void roll_landform(int p_terrain_seed, int p_choice);
+	String landform_summary() const;
+	static String landform_name(int p_landform);
 	double curve_height(double unit) const;
 	double surface_slope(double world_x, double world_z, double height) const;
 	double flat_spot_height(double height, double world_x, double world_z) const;
@@ -160,7 +198,7 @@ public:
 	void roll_terraces(int terrain_seed, double chance, const Vector2 &step_range, const Vector2 &strength_range,
 			double coverage, bool force = false);
 	void roll_surface(int terrain_seed, const Vector2 &power_range, double warp_chance, const Vector2 &warp_range,
-			double ridge_chance, const Vector2 &ridge_range);
+			double ridge_chance, const Vector2 &ridge_range, const Vector2 &erosion_range = Vector2(0.15, 0.55));
 	void init_warp_noise(int terrain_seed);
 	String surface_summary() const;
 	String terrace_summary() const;
@@ -197,6 +235,8 @@ public:
 	Ref<CaveCarver> get_caves() const { return caves; }
 	void set_lakes(const Ref<LakeMap> &value) { lakes = value; }
 	Ref<LakeMap> get_lakes() const { return lakes; }
+	void set_rivers(const Ref<RiverMap> &value) { rivers = value; }
+	Ref<RiverMap> get_rivers() const { return rivers; }
 	void set_terrain_edits(const Ref<TerrainEdits> &value) { terrain_edits = value; }
 	Ref<TerrainEdits> get_terrain_edits() const { return terrain_edits; }
 	void set_heightmap_image(const Ref<Image> &image);
@@ -225,6 +265,14 @@ public:
 	WD_ACCESSORS(double, terrace_coverage)
 	WD_ACCESSORS(double, surface_warp)
 	WD_ACCESSORS(double, surface_ridge)
+	WD_ACCESSORS(double, surface_erosion)
+	WD_ACCESSORS(int, landform)
+	WD_ACCESSORS(double, river_scale)
+	WD_ACCESSORS(double, lake_wetness)
+	WD_ACCESSORS(double, basin_depth)
+	WD_ACCESSORS(double, pond_depth)
+	WD_ACCESSORS(Vector2, basin_center)
+	WD_ACCESSORS(double, basin_radius)
 	WD_ACCESSORS(double, surface_power)
 	WD_ACCESSORS(double, region_strength)
 	WD_ACCESSORS(double, region_lowland)
@@ -261,6 +309,15 @@ private:
 	TNoise warp_noise_x;
 	TNoise warp_noise_z;
 	TNoise base_noise;
+	// The height noise one octave at a time, for the worn surface.
+	LocalVector<TNoise> octave_noises;
+	double height_lacunarity = 2.0;
+	double height_gain = 0.5;
+	TNoise pond_noise;
+	TNoise border_noise_x;
+	TNoise border_noise_z;
+	TNoise blend_noise_x;
+	TNoise blend_noise_z;
 	// The heightmap as one height sample per pixel, read without the Image on worker threads.
 	std::vector<double> heightmap;
 	Vector2i heightmap_size;

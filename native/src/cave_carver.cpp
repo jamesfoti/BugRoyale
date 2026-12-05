@@ -71,6 +71,20 @@ Ref<CaveCarver> CaveCarver::from_seed(int value, double p_bedrock_y, const Dicti
 	carver->rubble = draw(rng, ranges, "rubble", 0.3, 0.8);
 	carver->water_share = draw(rng, ranges, "water_share", 0.4, 0.8);
 	carver->aquifer_size = draw(rng, ranges, "aquifer_size", 120.0, 220.0);
+	// The districts, layers, canyons, rooms and wandering shafts draw from a generator of their
+	// own, so every number above stays what the seed rolled before them.
+	Ref<RandomNumberGenerator> shape_rng;
+	shape_rng.instantiate();
+	shape_rng->set_seed((uint64_t)thash::of(value, 7920));
+	carver->zone_size = draw(shape_rng, ranges, "zone_size", 180.0, 340.0);
+	carver->zone_share = draw(shape_rng, ranges, "zone_share", 0.35, 0.5);
+	carver->bed_dip = draw(shape_rng, ranges, "bed_dip", 0.02, 0.1);
+	carver->bed_dip_turn = draw(shape_rng, ranges, "bed_dip_turn", 0.0, 6.283);
+	carver->tunnel_squash = draw(shape_rng, ranges, "tunnel_squash", 1.4, 2.1);
+	carver->canyon_share = draw(shape_rng, ranges, "canyon_share", 0.3, 0.7);
+	carver->canyon_depth = draw(shape_rng, ranges, "canyon_depth", 4.0, 9.0);
+	carver->room_reach = draw(shape_rng, ranges, "room_reach", 4.0, 9.0);
+	carver->shaft_wander = draw(shape_rng, ranges, "shaft_wander", 3.0, 8.0);
 	carver->make_noises();
 	return carver;
 }
@@ -145,6 +159,15 @@ Ref<CaveCarver> CaveCarver::clone() const {
 	c->water_top = water_top;
 	c->shaft_share = shaft_share;
 	c->floor_y = floor_y;
+	c->zone_size = zone_size;
+	c->zone_share = zone_share;
+	c->bed_dip = bed_dip;
+	c->bed_dip_turn = bed_dip_turn;
+	c->tunnel_squash = tunnel_squash;
+	c->canyon_share = canyon_share;
+	c->canyon_depth = canyon_depth;
+	c->room_reach = room_reach;
+	c->shaft_wander = shaft_wander;
 	if (systems.is_valid()) {
 		c->systems = systems->clone();
 	}
@@ -166,6 +189,12 @@ Ref<CaveCarver> CaveCarver::clone() const {
 	c->rubble_noise = rubble_noise;
 	c->pillar_noise = pillar_noise;
 	c->biome_warp = biome_warp;
+	c->zone_noise = zone_noise;
+	c->canyon_map = canyon_map;
+	c->wander_noise_x = wander_noise_x;
+	c->wander_noise_z = wander_noise_z;
+	c->dip_x = dip_x;
+	c->dip_z = dip_z;
 	return copy;
 }
 
@@ -195,6 +224,12 @@ void CaveCarver::make_noises() {
 	ceiling_noise = TNoise::make(world_seed + 917, TNoise::SIMPLEX, 1.0 / 4.0, 2);
 	rubble_noise = TNoise::make(world_seed + 918, TNoise::SIMPLEX, 1.0 / 2.5, 1);
 	pillar_noise = TNoise::make(world_seed + 920, TNoise::SIMPLEX, PILLAR_FREQUENCY, 1);
+	zone_noise = TNoise::make(world_seed + 921, TNoise::SIMPLEX, 1.0 / tmath::maxd(zone_size, 1.0), 2);
+	canyon_map = TNoise::make(world_seed + 922, TNoise::SIMPLEX, 1.0 / 120.0, 1);
+	wander_noise_x = TNoise::make(world_seed + 923, TNoise::SIMPLEX, WANDER_FREQUENCY, 1);
+	wander_noise_z = TNoise::make(world_seed + 924, TNoise::SIMPLEX, WANDER_FREQUENCY, 1);
+	dip_x = std::cos(bed_dip_turn) * bed_dip;
+	dip_z = std::sin(bed_dip_turn) * bed_dip;
 	refresh_biome_warp();
 }
 
@@ -242,7 +277,7 @@ double CaveCarver::air(const Vector3 &world_pos, double depth, double slope) {
 		bed += wave_noise.get_2d(world_pos.x, world_pos.z) * band_wave;
 	}
 	double deep = tmath::smoothstep(deep_depth - BAND_FADE, deep_depth + BAND_FADE, bed);
-	double richness = region_richness(world_pos) * seam(bed);
+	double richness = region_richness(world_pos) * seam(bed) * district(world_pos);
 	double opening = tmath::smoothstep(sinkhole_threshold - 0.1, sinkhole_threshold + 0.1,
 			sinkhole_noise.get_2d(world_pos.x, world_pos.z));
 	double start = tmath::smoothstep(tunnel_depth - fade, tunnel_depth + fade, depth);
@@ -256,11 +291,28 @@ double CaveCarver::air(const Vector3 &world_pos, double depth, double slope) {
 	}
 	double tunnel_mask = tmath::maxd(start, opening) * richness * tmath::lerpd(1.0, deep_tunnels, deep);
 	double best = -tmath::INF_D;
+	double layer_y = layer_height(read_pos);
 	if (tunnel_mask > 0.0) {
-		double tunnel = tunnel_threshold * widen * tunnel_mask * thickness(read_pos) -
-				tmath::maxd(std::abs(tunnel_noise.get_3dv(read_pos)), std::abs(tunnel_noise_b.get_3dv(read_pos)));
-		best = tunnel / (2.0 * tunnel_frequency);
+		double width = tunnel_threshold * TUNNEL_NARROW * widen * tunnel_mask * thickness(read_pos);
+		best = (width + tunnel_spread(read_pos, layer_y)) / (2.0 * tunnel_frequency);
+		// A canyon: a narrow copy of the tunnel over the point, a few metres up at a time, so
+		// the slot runs down from the tunnel's floor under its whole length.
+		if (canyon_depth > 0.0 && canyon_share > 0.0) {
+			double canyon_mask = share_mask(canyon_map.get_2d(world_pos.x, world_pos.z), canyon_share);
+			if (canyon_mask > 0.0) {
+				int steps = tmath::clampi(tmath::ceili(canyon_depth / CANYON_STEP), 1, 3);
+				double slot = -tmath::INF_D;
+				for (int step = 1; step <= steps; step++) {
+					double rise = canyon_depth * (double)step / (double)steps;
+					slot = tmath::maxd(slot, width * CANYON_WIDTH * canyon_mask + tunnel_spread(read_pos, layer_y + rise));
+				}
+				best = blend(best, slot / (2.0 * tunnel_frequency));
+			}
+		}
 	}
+	// The passages a room may open beside: the tunnels and the carved systems.
+	double system_air = systems.is_valid() ? systems->air(read_pos) : -tmath::INF_D;
+	double passage = tmath::maxd(best, system_air);
 	double cavern_mask = tmath::smoothstep(cavern_depth - fade, cavern_depth + fade, bed) * richness;
 	if (cavern_mask > 0.0) {
 		double grow = widen * tmath::lerpd(1.0, deep_rooms, deep);
@@ -282,21 +334,33 @@ double CaveCarver::air(const Vector3 &world_pos, double depth, double slope) {
 		if (pillar < cavern && biome_of(world_pos, depth).pillars) {
 			cavern = pillar;
 		}
+		// Rooms open where water widened a passage, so only within reach of one (0: anywhere).
+		if (room_reach > 0.0) {
+			cavern = tmath::mind(cavern, passage + room_reach);
+		}
 		best = blend(best, tmath::mind(cavern, floor_slab(bed)));
 	}
 	if (hall_cutoff < 1.0 && deep > 0.0) {
-		double hall_edge = tmath::lerpd(1.0, hall_cutoff, deep);
+		double hall_edge = tmath::lerpd(1.0, hall_cutoff, deep * district(world_pos));
 		double hall = hall_noise.get_3d(read_pos.x, (double)read_pos.y * cavern_squash, read_pos.z) - hall_edge;
 		best = blend(best, hall * hall_size / 2.0);
 	}
 	if (shaft_width > 0.0) {
 		double shaft_mask = tmath::smoothstep(tunnel_depth - fade, tunnel_depth + fade, depth) *
-				tmath::smoothstep(shaft_share - 0.1, shaft_share + 0.1, shaft_map.get_2d(world_pos.x, world_pos.z));
+				tmath::smoothstep(shaft_share - 0.1, shaft_share + 0.1, shaft_map.get_2d(world_pos.x, world_pos.z)) *
+				district(world_pos);
 		if (shaft_mask > 0.0) {
 			double lean_y = (double)read_pos.y * shaft_lean;
+			// A shaft wanders a few metres this way and that as it goes down.
+			double shaft_x = (double)read_pos.x;
+			double shaft_z = (double)read_pos.z;
+			if (shaft_wander > 0.0) {
+				shaft_x += wander_noise_x.get_3dv(read_pos) * shaft_wander;
+				shaft_z += wander_noise_z.get_3dv(read_pos) * shaft_wander;
+			}
 			double shaft = shaft_width * shaft_mask -
-					tmath::maxd(std::abs(shaft_noise.get_3d(read_pos.x, lean_y, read_pos.z)),
-							std::abs(shaft_noise_b.get_3d(read_pos.x, lean_y, read_pos.z)));
+					tmath::maxd(std::abs(shaft_noise.get_3d(shaft_x, lean_y, shaft_z)),
+							std::abs(shaft_noise_b.get_3d(shaft_x, lean_y, shaft_z)));
 			best = blend(best, shaft / (2.0 * shaft_frequency));
 		}
 	}
@@ -307,7 +371,7 @@ double CaveCarver::air(const Vector3 &world_pos, double depth, double slope) {
 		best = blend(best, gash / (2.0 * ravine_frequency));
 	}
 	if (systems.is_valid()) {
-		best = blend(best, systems->air(read_pos));
+		best = blend(best, system_air);
 	}
 	if (water_top > -tmath::INF_D) {
 		best = tmath::mind(best, barrier(world_pos));
@@ -379,6 +443,27 @@ double CaveCarver::barrier(const Vector3 &world_pos) {
 		return tmath::INF_D;
 	}
 	return (double)cells.z * 0.5 - BARRIER;
+}
+
+double CaveCarver::share_mask(double noise_value, double share) {
+	return tmath::smoothstep(-ZONE_EDGE, ZONE_EDGE, noise_value + (share - 0.5) * 1.2);
+}
+
+double CaveCarver::district(const Vector3 &world_pos) const {
+	if (zone_share >= 1.0 || !zone_noise.valid) {
+		return 1.0;
+	}
+	// Read flattened, so a district reaches far down but not forever.
+	return share_mask(zone_noise.get_3d(world_pos.x, (double)world_pos.y * 0.5, world_pos.z), zone_share);
+}
+
+double CaveCarver::layer_height(const Vector3 &read_pos) const {
+	return (double)read_pos.y + dip_x * (double)read_pos.x + dip_z * (double)read_pos.z;
+}
+
+double CaveCarver::tunnel_spread(const Vector3 &read_pos, double layer_y) const {
+	Vector3 layered = v3(read_pos.x, layer_y * tmath::maxd(tunnel_squash, 0.1), read_pos.z);
+	return -tmath::maxd(std::abs(tunnel_noise.get_3dv(layered)), std::abs(tunnel_noise_b.get_3dv(layered)));
 }
 
 double CaveCarver::region_richness(const Vector3 &world_pos) const {
@@ -460,6 +545,11 @@ String CaveCarver::summary() const {
 	String carved = systems.is_null() ? String("") : ", " + systems->summary();
 	carved += fmt(", ceilings %.1f m, rubble %.1f m", Array::make(ceiling_jag, rubble));
 	carved += ", caves " + patches::shares(biomes.names(), biomes.weights_packed());
+	carved += fmt(", districts %d%% of %d m, layers dip %d%%, tunnels %.1fx wide as tall, canyons %d m under %d%%, "
+				  "rooms within %d m of a passage, shafts wander %d m",
+			Array::make(tmath::roundi(zone_share * 100.0), tmath::roundi(zone_size), tmath::roundi(bed_dip * 100.0),
+					tunnel_squash, tmath::roundi(canyon_depth), tmath::roundi(canyon_share * 100.0),
+					tmath::roundi(room_reach), tmath::roundi(shaft_wander)));
 	if (water_top > -tmath::INF_D) {
 		carved += fmt(", water in %d%% of aquifers %d m across",
 				Array::make(tmath::roundi(water_share * 100.0), tmath::roundi(aquifer_size)));
@@ -503,6 +593,8 @@ void CaveCarver::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("water_level", "world_x", "world_z"), &CaveCarver::water_level);
 	ClassDB::bind_method(D_METHOD("barrier", "world_pos"), &CaveCarver::barrier);
 	ClassDB::bind_method(D_METHOD("region_richness", "world_pos"), &CaveCarver::region_richness);
+	ClassDB::bind_method(D_METHOD("district", "world_pos"), &CaveCarver::district);
+	ClassDB::bind_method(D_METHOD("layer_height", "read_pos"), &CaveCarver::layer_height);
 	ClassDB::bind_method(D_METHOD("seam", "bed"), &CaveCarver::seam);
 	ClassDB::bind_method(D_METHOD("thickness", "read_pos"), &CaveCarver::thickness);
 	ClassDB::bind_method(D_METHOD("floor_slab", "bed"), &CaveCarver::floor_slab);
@@ -562,6 +654,15 @@ void CaveCarver::_bind_methods() {
 	CAVE_PROP(FLOAT, water_top)
 	CAVE_PROP(FLOAT, shaft_share)
 	CAVE_PROP(FLOAT, floor_y)
+	CAVE_PROP(FLOAT, zone_size)
+	CAVE_PROP(FLOAT, zone_share)
+	CAVE_PROP(FLOAT, bed_dip)
+	CAVE_PROP(FLOAT, bed_dip_turn)
+	CAVE_PROP(FLOAT, tunnel_squash)
+	CAVE_PROP(FLOAT, canyon_share)
+	CAVE_PROP(FLOAT, canyon_depth)
+	CAVE_PROP(FLOAT, room_reach)
+	CAVE_PROP(FLOAT, shaft_wander)
 	CAVE_PROP(ARRAY, biomes)
 	CAVE_PROP(FLOAT, biome_patch_size)
 	CAVE_PROP(DICTIONARY, biome_fixed)

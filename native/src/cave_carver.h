@@ -3,7 +3,11 @@
 // open tunnels to the sky, ravines on half the seeds, halls, shafts, bedding floors, seams,
 // regions, aquifers with walls between them, cave biomes, and bedrock above the bottom of the
 // grid. Every noise is read at a point pushed by a slow warp. Depth is metres below the
-// surface of the column. See the README's caves section for what each number does.
+// surface of the column. As real caves are, they keep to districts with solid rock between
+// (`zone_share` of the ground holds caves at all), their tunnels run low and wide along gently
+// tilted rock layers, tall narrow canyons cut down into the floors of some, rooms open only
+// within reach of a passage, and shafts wander as they go down. See the README's caves section
+// for what each number does.
 #pragma once
 
 #include "biomes.h"
@@ -41,6 +45,13 @@ public:
 	static constexpr double WATER_UNDER_SURFACE = 15.0;
 	static constexpr double STEEP_START = 0.6;
 	static constexpr double STEEP_END = 1.0;
+	// How sharply a district's edge fades, and how narrow a canyon is beside its tunnel.
+	static constexpr double ZONE_EDGE = 0.12;
+	static constexpr double CANYON_WIDTH = 0.32;
+	static constexpr double CANYON_STEP = 3.0;
+	// The tunnels' band narrowed from the seed's, so a district is passages more than holes.
+	static constexpr double TUNNEL_NARROW = 0.85;
+	static constexpr double WANDER_FREQUENCY = 1.0 / 22.0;
 
 	int world_seed = 0;
 	double tunnel_frequency = 0.018;
@@ -91,6 +102,15 @@ public:
 	double water_top = -tmath::INF_D;
 	double shaft_share = 0.45;
 	double floor_y = -tmath::INF_D;
+	double zone_size = 260.0;
+	double zone_share = 0.45;
+	double bed_dip = 0.05;
+	double bed_dip_turn = 0.0;
+	double tunnel_squash = 1.7;
+	double canyon_share = 0.5;
+	double canyon_depth = 7.0;
+	double room_reach = 9.0;
+	double shaft_wander = 5.0;
 	Ref<CaveSystems> systems;
 
 	static Ref<CaveCarver> from_seed(int value, double bedrock_y, const Dictionary &ranges = Dictionary());
@@ -108,6 +128,10 @@ public:
 	double water_level(double world_x, double world_z);
 	double barrier(const Vector3 &world_pos);
 	double region_richness(const Vector3 &world_pos) const;
+	// 1 inside a cave district, 0 in the solid rock between them.
+	double district(const Vector3 &world_pos) const;
+	// The height a point has in its rock layer: its y with the layers' tilt taken out.
+	double layer_height(const Vector3 &read_pos) const;
 	double seam(double bed) const;
 	double thickness(const Vector3 &read_pos) const;
 	double floor_slab(double bed) const;
@@ -185,6 +209,15 @@ public:
 	CAVE_ACCESSORS(double, water_top)
 	CAVE_ACCESSORS(double, shaft_share)
 	CAVE_ACCESSORS(double, floor_y)
+	CAVE_ACCESSORS(double, zone_size)
+	CAVE_ACCESSORS(double, zone_share)
+	CAVE_ACCESSORS(double, bed_dip)
+	CAVE_ACCESSORS(double, bed_dip_turn)
+	CAVE_ACCESSORS(double, tunnel_squash)
+	CAVE_ACCESSORS(double, canyon_share)
+	CAVE_ACCESSORS(double, canyon_depth)
+	CAVE_ACCESSORS(double, room_reach)
+	CAVE_ACCESSORS(double, shaft_wander)
 #undef CAVE_ACCESSORS
 
 private:
@@ -206,10 +239,19 @@ private:
 	TNoise rubble_noise;
 	TNoise pillar_noise;
 	TNoise biome_warp;
+	TNoise zone_noise;
+	TNoise canyon_map;
+	TNoise wander_noise_x;
+	TNoise wander_noise_z;
+	double dip_x = 0.0;
+	double dip_z = 0.0;
 	std::unordered_map<Vector2, Vector3, Vector2Hash> aquifer_cache;
 
 	void refresh_biome_warp();
 	Vector3 aquifer_cells(double world_x, double world_z) const;
+	// Below 0 out of the tunnels: their two noises read at a point in its layer.
+	double tunnel_spread(const Vector3 &read_pos, double layer_y) const;
+	static double share_mask(double noise_value, double share);
 	static double draw(const Ref<RandomNumberGenerator> &rng, const Dictionary &ranges, const String &field,
 			double least, double most);
 };

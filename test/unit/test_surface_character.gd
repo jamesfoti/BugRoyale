@@ -98,7 +98,7 @@ func test_every_number_lands_in_its_range_and_the_chances_are_chances() -> void:
 func test_neutral_values_are_the_plain_noise_exactly() -> void:
 	var plain: PackedFloat32Array = _heights(_surface())
 	var neutral: WorldDensity = _surface()
-	neutral.roll_surface(SEED, Vector2.ONE, 0.0, WARP_RANGE, 0.0, RIDGE_RANGE)
+	neutral.roll_surface(SEED, Vector2.ONE, 0.0, WARP_RANGE, 0.0, RIDGE_RANGE, Vector2.ZERO)
 	var heights: PackedFloat32Array = _heights(neutral)
 	for index: int in plain.size():
 		assert_almost_eq(heights[index], plain[index], 0.0001)

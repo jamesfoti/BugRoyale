@@ -73,8 +73,8 @@ func test_plants_grow_on_open_ground_only_where_listed() -> void:
 func test_no_plant_stands_under_a_lake_unless_it_takes_the_water() -> void:
 	var plant: PlantFeature = _plant()
 	var world: OpenTerrain = _world(plant, true)
-	# A seed with a hollow, in a climate that brims it.
-	world.noise_seed = 43
+	# A basin, in a climate that brims it.
+	world.landform = OpenTerrain.LANDFORM_BASIN
 	world.wetness_shift = 1.0
 	var plants: BiomePlants = await _grown(world)
 	var lakes: LakeMap = world._get_bake_density().lakes

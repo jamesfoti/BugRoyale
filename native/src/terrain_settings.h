@@ -56,6 +56,7 @@ class WorldDensity;
 	X(Vector2, open_terrain_character_warp, Vector2(10.0, 40.0), VECTOR2)        \
 	X(double, open_terrain_character_ridge_chance, 0.35, FLOAT)                  \
 	X(Vector2, open_terrain_character_ridge, Vector2(0.2, 0.5), VECTOR2)         \
+	X(Vector2, open_terrain_character_erosion, Vector2(0.15, 0.55), VECTOR2)     \
 	X(int, open_terrain_cave_roll, 0, INT)                                       \
 	X(Dictionary, open_terrain_cave_values, Dictionary(), DICTIONARY)            \
 	X(Dictionary, open_terrain_cave_ranges, Dictionary(), DICTIONARY)            \
@@ -64,6 +65,8 @@ class WorldDensity;
 	X(double, open_terrain_warmth_shift, 0.0, FLOAT)                             \
 	X(double, open_terrain_wetness_shift, 0.0, FLOAT)                            \
 	X(double, open_terrain_lakes, 1.0, FLOAT)                                    \
+	X(double, open_terrain_rivers, 1.0, FLOAT)                                   \
+	X(int, open_terrain_landform, 0, INT)                                        \
 	X(double, open_terrain_cave_patch, 250.0, FLOAT)                             \
 	X(int, open_terrain_noise_roll, 0, INT)                                      \
 	X(Vector2, open_terrain_roll_frequency, Vector2(0.004, 0.01), VECTOR2)       \

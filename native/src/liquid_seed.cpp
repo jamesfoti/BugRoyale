@@ -44,13 +44,15 @@ Ref<LiquidSeed> LiquidSeed::from_field(const Ref<SignedDensityField> &p_field, W
 		caves = p_density->caves.ptr();
 	}
 	LakeMap *lakes = p_density->lakes.is_valid() && p_density->lakes->get_lake_count() > 0 ? p_density->lakes.ptr() : nullptr;
+	RiverMap *rivers =
+			p_density->rivers.is_valid() && p_density->rivers->get_river_count() > 0 ? p_density->rivers.ptr() : nullptr;
 	Vector3i grid_offset = p_chunk_coordinate * p_cells;
 	double bottom_y = (double)p_grid_world_origin.y + (double)grid_offset.y * p_step - p_step * 0.5;
 	double top_y = bottom_y + (double)p_cells * p_step;
 	if (caves != nullptr && caves->water_top < bottom_y) {
 		caves = nullptr;
 	}
-	if (caves == nullptr && lakes == nullptr) {
+	if (caves == nullptr && lakes == nullptr && rivers == nullptr) {
 		return seed;
 	}
 	LocalVector<float> mass;
@@ -79,6 +81,13 @@ Ref<LiquidSeed> LiquidSeed::from_field(const Ref<SignedDensityField> &p_field, W
 			// The lake's water: the open cells from its level down to the ground, in a chunk that
 			// reaches up near the ground at least (a cave under a lake's bed stays dry).
 			double lake = lakes != nullptr ? lakes->level_at(world_x, world_z) : -tmath::INF_D;
+			if (rivers != nullptr) {
+				// The river's water over its bed, the ground there already cut by the channel.
+				double river_depth = rivers->water_depth_at(world_x, world_z);
+				if (river_depth > 0.0) {
+					lake = tmath::maxd(lake, ground + river_depth);
+				}
+			}
 			if (lake > bottom_y && top_y > ground - LAKE_REACH) {
 				for (int y = p_cells - 1; y >= 0; y--) {
 					double fill = tmath::clampd((lake - (bottom_y + (double)y * p_step)) / p_step, 0.0, 1.0);

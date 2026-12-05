@@ -104,6 +104,9 @@ func test_the_warp_bends_the_caves_and_reads_them_in_place_at_zero() -> void:
 	var bent: CaveCarver = CaveCarver.from_seed(SEED, BEDROCK_Y)
 	var straight: CaveCarver = CaveCarver.from_seed(SEED, BEDROCK_Y)
 	straight.warp_metres = 0.0
+	# Every district open, so the caves are there to be bent.
+	bent.zone_share = 1.0
+	straight.zone_share = 1.0
 	assert_true("warp %d m" % roundi(bent.warp_metres) in bent.summary(), bent.summary())
 	assert_true("warp 0 m" in straight.summary(), straight.summary())
 	var moved: int = 0
@@ -164,6 +167,9 @@ func test_ground_away_from_caves_is_metres_below_the_surface() -> void:
 func test_a_caves_air_is_a_distance_on_both_sides_of_its_wall() -> void:
 	var carver: CaveCarver = CaveCarver.from_seed(SEED, BEDROCK_Y)
 	carver.ravine_width = 0.0  # the tunnels alone; the ravines have their own test
+	# Round tunnels in every district, so the slice crosses them square.
+	carver.zone_share = 1.0
+	carver.tunnel_squash = 1.0
 	var inside: int = 0
 	var near: int = 0
 	var unreachable: int = 0
@@ -195,7 +201,7 @@ func test_deep_ground_is_still_mostly_ground() -> void:
 			total += 1
 			if carver.air(spot, 300.0) > 0.0:
 				air += 1
-	assert_gt(air, total / 20, "there are caves 300 m down")
+	assert_gt(air, total / 60, "there are caves 300 m down (in the districts)")
 	assert_lt(
 		air, total * 45 / 100, "but the ground is mostly ground, as dense as the maps' bottom"
 	)
@@ -288,6 +294,13 @@ func _plain_carver() -> CaveCarver:
 	carver.seam_strength = 0.0
 	carver.region_lean = 1.0
 	carver.region_rich = 1.0
+	carver.zone_share = 1.0
+	carver.bed_dip = 0.0
+	carver.tunnel_squash = 1.0
+	carver.canyon_depth = 0.0
+	carver.room_reach = 0.0
+	carver.shaft_wander = 0.0
+	carver.make_noises()
 	return carver
 
 
@@ -613,7 +626,9 @@ func test_fixed_cave_values_override_the_roll() -> void:
 	settings.noise_seed = SEED
 	settings.chunks_y = 3
 	settings.chunk_world_size = 32.0
-	settings.open_terrain_cave_values = {"tunnel_frequency": 0.05, "tunnel_depth": 9.0}
+	settings.open_terrain_cave_values = {
+		"tunnel_frequency": 0.05, "tunnel_depth": 9.0, "zone_share": 1.0
+	}
 	var rolled: CaveCarver = CaveCarver.for_settings(settings)
 	assert_ne(rolled.tunnel_frequency, 0.05, "seeded: the roll's own frequency")
 	settings.open_terrain_cave_roll = OpenTerrain.CAVE_ROLL_FIXED
@@ -626,4 +641,5 @@ func test_fixed_cave_values_override_the_roll() -> void:
 	assert_almost_eq(
 		fixed.air(spot, 30.0), CaveCarver.for_settings(settings).air(spot, 30.0), 0.0001
 	)
+	rolled.zone_share = 1.0
 	assert_ne(fixed.air(spot, 30.0), rolled.air(spot, 30.0), "and carves differently")

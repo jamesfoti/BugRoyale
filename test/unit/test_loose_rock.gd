@@ -139,6 +139,8 @@ func test_a_cave_chunk_loses_only_rock_and_agrees_with_its_neighbour() -> void:
 		true
 	)
 	density.caves = CaveCarver.from_seed(7, -93.5)
+	# Caves in every district, so the rows cross plenty.
+	density.caves.zone_share = 1.0
 	var origin: Vector3 = Vector3(-256.0, -96.0, -256.0)
 	var samples: Vector3i = Vector3i.ONE * 9
 	var cleared_somewhere: bool = false

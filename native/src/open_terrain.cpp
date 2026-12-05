@@ -132,6 +132,7 @@ void OpenTerrain::_apply_world_specific_settings(const Ref<TerrainSettings> &set
 	settings->open_terrain_character_warp = character_warp;
 	settings->open_terrain_character_ridge_chance = character_ridge_chance;
 	settings->open_terrain_character_ridge = character_ridge;
+	settings->open_terrain_character_erosion = character_erosion;
 	settings->open_terrain_cave_roll = cave_roll;
 	settings->open_terrain_cave_ranges = cave_ranges();
 	settings->open_terrain_cave_shape = cave_shape();
@@ -140,6 +141,8 @@ void OpenTerrain::_apply_world_specific_settings(const Ref<TerrainSettings> &set
 	settings->open_terrain_warmth_shift = warmth_shift;
 	settings->open_terrain_wetness_shift = wetness_shift;
 	settings->open_terrain_lakes = lakes;
+	settings->open_terrain_rivers = rivers;
+	settings->open_terrain_landform = landform;
 	settings->open_terrain_cave_biomes = biome_data(cave_biomes, biome_features);
 	settings->open_terrain_cave_patch = cave_patch_size;
 	Dictionary values;
@@ -223,7 +226,8 @@ Ref<WorldDensity> OpenTerrain::_build_world_density(const Ref<TerrainSettings> &
 	if (settings->open_terrain_character == CHARACTER_SEEDED) {
 		density->roll_surface(settings->noise_seed, settings->open_terrain_character_power,
 				settings->open_terrain_character_warp_chance, settings->open_terrain_character_warp,
-				settings->open_terrain_character_ridge_chance, settings->open_terrain_character_ridge);
+				settings->open_terrain_character_ridge_chance, settings->open_terrain_character_ridge,
+				settings->open_terrain_character_erosion);
 	}
 	if (settings->open_terrain_regions == REGIONS_SEEDED) {
 		density->roll_regions(settings->noise_seed, settings->open_terrain_region_chance,
@@ -242,6 +246,8 @@ Ref<WorldDensity> OpenTerrain::_build_world_density(const Ref<TerrainSettings> &
 				settings->open_terrain_terrace_step, settings->open_terrain_terrace_strength,
 				settings->open_terrain_terrace_coverage, settings->open_terrain_terraces == TERRACES_ALWAYS);
 	}
+	// The landform shapes the ground before the landings are levelled on it.
+	density->roll_landform(settings->noise_seed, settings->open_terrain_landform - 1);
 	// Last, so a landing is level whatever the terraces and the character did there.
 	if (settings->open_terrain_relief == RELIEF_SEEDED) {
 		density->roll_flat_spots(settings->noise_seed, settings->open_terrain_flat_spot_count,
@@ -250,6 +256,12 @@ Ref<WorldDensity> OpenTerrain::_build_world_density(const Ref<TerrainSettings> &
 	density->set_land_biomes(settings->open_terrain_land_biomes);
 	density->set_land_patch_size(settings->open_terrain_land_patch);
 	density->set_climate_shift(settings->open_terrain_warmth_shift, settings->open_terrain_wetness_shift);
+	// The rivers cut the ground as the landform and climate left it; the landings are levelled
+	// again on the cut ground.
+	if (settings->open_terrain_rivers > 0.0) {
+		density->rivers = RiverMap::build(**density, settings->open_terrain_rivers);
+		density->prepare_flat_spots();
+	}
 	// After every layer of the surface, so the cave mouths sit on the ground as built.
 	if (density->caves.is_valid()) {
 		WorldDensity *d = density.ptr();
@@ -286,6 +298,10 @@ String OpenTerrain::_world_summary(const Ref<TerrainSettings> &settings) {
 	parts.push_back(density->flat_spot_summary());
 	parts.push_back(density->terrace_summary());
 	summary += String(", ").join(parts);
+	summary += ", " + density->landform_summary();
+	if (density->rivers.is_valid()) {
+		summary += ", " + density->rivers->summary();
+	}
 	if (density->lakes.is_valid()) {
 		summary += ", " + density->lakes->summary();
 	}
@@ -347,6 +363,13 @@ void OpenTerrain::_bind_methods() {
 	BIND_ENUM_CONSTANT(RELIEF_NONE);
 	BIND_ENUM_CONSTANT(CAVE_ROLL_SEEDED);
 	BIND_ENUM_CONSTANT(CAVE_ROLL_FIXED);
+	BIND_ENUM_CONSTANT(LANDFORM_SEEDED);
+	BIND_ENUM_CONSTANT(LANDFORM_ROLLING);
+	BIND_ENUM_CONSTANT(LANDFORM_BASIN);
+	BIND_ENUM_CONSTANT(LANDFORM_MESA);
+	BIND_ENUM_CONSTANT(LANDFORM_RIDGES);
+	BIND_ENUM_CONSTANT(LANDFORM_CANYON);
+	BIND_ENUM_CONSTANT(LANDFORM_PONDS);
 
 	ClassDB::bind_method(D_METHOD("surface_layer_offset", "half_height", "chunk_extent"), &OpenTerrain::surface_layer_offset);
 	ClassDB::bind_method(D_METHOD("get_surface_height_at", "world_position"), &OpenTerrain::get_surface_height_at);
@@ -386,6 +409,7 @@ void OpenTerrain::_bind_methods() {
 	OT_PLAIN(character_warp, VECTOR2)
 	OT_RANGE(character_ridge_chance, "0,1,0.05")
 	OT_PLAIN(character_ridge, VECTOR2)
+	OT_PLAIN(character_erosion, VECTOR2)
 	ADD_GROUP("Noise Roll", "");
 	OT_ENUM(noise_roll, "Fixed,Seeded")
 	OT_PLAIN(roll_frequency, VECTOR2)
@@ -417,6 +441,8 @@ void OpenTerrain::_bind_methods() {
 	OT_RANGE(warmth_shift, "-1,1,0.05")
 	OT_RANGE(wetness_shift, "-1,1,0.05")
 	OT_RANGE(lakes, "0,1,0.05")
+	OT_RANGE(rivers, "0,1,0.05")
+	OT_ENUM(landform, "Seeded,Rolling,Basin,Mesa,Ridges,Canyon,Ponds")
 	OT_BIND(land_biomes, ARRAY, PROPERTY_HINT_TYPE_STRING, "24/17:Biome")
 	OT_BIND(biome_features, ARRAY, PROPERTY_HINT_TYPE_STRING, "24/17:BiomeFeature")
 	OT_RANGE(cave_patch_size, "50,2000,10")

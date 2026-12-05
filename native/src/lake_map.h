@@ -28,7 +28,7 @@ public:
 	static constexpr double RIM_MARGIN = 0.3;
 	// A hollow holds no lake shallower than this, or smaller than this many square metres.
 	static constexpr double MIN_DEPTH = 0.75;
-	static constexpr double MIN_AREA = 64.0;
+	static constexpr double MIN_AREA = 300.0;
 	// The wetness a hollow starts holding water at, and the wetness it brims at.
 	static constexpr double WET_START = 0.35;
 	static constexpr double WET_FULL = 0.75;

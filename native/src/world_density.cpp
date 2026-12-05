@@ -214,6 +214,22 @@ Ref<WorldDensity> WorldDensity::clone_for_build() const {
 	clone->terrace_coverage = terrace_coverage;
 	clone->surface_warp = surface_warp;
 	clone->surface_ridge = surface_ridge;
+	clone->surface_erosion = surface_erosion;
+	clone->landform = landform;
+	clone->basin_center = basin_center;
+	clone->basin_radius = basin_radius;
+	clone->basin_depth = basin_depth;
+	clone->pond_depth = pond_depth;
+	clone->river_scale = river_scale;
+	clone->lake_wetness = lake_wetness;
+	clone->octave_noises = octave_noises;
+	clone->height_lacunarity = height_lacunarity;
+	clone->height_gain = height_gain;
+	clone->pond_noise = pond_noise;
+	clone->border_noise_x = border_noise_x;
+	clone->border_noise_z = border_noise_z;
+	clone->blend_noise_x = blend_noise_x;
+	clone->blend_noise_z = blend_noise_z;
 	clone->surface_power = surface_power;
 	clone->region_strength = region_strength;
 	clone->region_lowland = region_lowland;
@@ -230,6 +246,7 @@ Ref<WorldDensity> WorldDensity::clone_for_build() const {
 		clone->caves = caves->clone();
 	}
 	clone->lakes = lakes;
+	clone->rivers = rivers;
 	clone->land_biomes = land_biomes;
 	clone->land_patch_size = land_patch_size;
 	clone->termite_mounds_enabled = termite_mounds_enabled;
@@ -352,7 +369,14 @@ Color WorldDensity::natural_tint(const Vector3 &world_position, double density_v
 				return tint_of(caves->biome_of(world_position, depth));
 			}
 		} else {
-			return tint_of(land_biome_of(world_position.x, world_position.z));
+			// Mixed with the kind a few metres off, so neighbouring kinds blend at their border.
+			Color here = tint_of(land_biome_of(world_position.x, world_position.z));
+			if (!blend_noise_x.valid) {
+				return here;
+			}
+			double off_x = (double)world_position.x + blend_noise_x.get_2d(world_position.x, world_position.z) * BORDER_BLEND;
+			double off_z = (double)world_position.z + blend_noise_z.get_2d(world_position.x, world_position.z) * BORDER_BLEND;
+			return here.lerp(tint_of(land_biome_of(off_x, off_z)), 0.5);
 		}
 	}
 	return mat::natural_vertex_color();
@@ -404,6 +428,10 @@ void WorldDensity::refresh_land_warp() {
 	double frequency = 1.0 / (land_patch_size * CLIMATE_PATCHES);
 	warmth_noise = TNoise::make(land_seed + 71, TNoise::SIMPLEX, frequency, 0);
 	wetness_noise = TNoise::make(land_seed + 72, TNoise::SIMPLEX, frequency, 0);
+	border_noise_x = TNoise::make(land_seed + 73, TNoise::SIMPLEX, 1.0 / 14.0, 2);
+	border_noise_z = TNoise::make(land_seed + 74, TNoise::SIMPLEX, 1.0 / 14.0, 2);
+	blend_noise_x = TNoise::make(land_seed + 75, TNoise::SIMPLEX, 1.0 / 5.0, 1);
+	blend_noise_z = TNoise::make(land_seed + 76, TNoise::SIMPLEX, 1.0 / 5.0, 1);
 }
 
 Vector2 WorldDensity::climate_at(double p_world_x, double p_world_z) const {
@@ -417,10 +445,17 @@ void WorldDensity::set_climate_shift(double p_warmth_shift, double p_wetness_shi
 	wetness_shift = p_wetness_shift;
 }
 
-const BiomeData &WorldDensity::land_biome_of(double world_x, double world_z) const {
+const BiomeData &WorldDensity::land_biome_of(double p_world_x, double p_world_z) const {
 	static const BiomeData empty;
 	if (land_biomes.is_empty()) {
 		return empty;
+	}
+	// The border wanders a few metres off the patches' smooth line, as real ground's does.
+	double world_x = p_world_x;
+	double world_z = p_world_z;
+	if (border_noise_x.valid) {
+		world_x += border_noise_x.get_2d(p_world_x, p_world_z) * BORDER_JITTER;
+		world_z += border_noise_z.get_2d(p_world_x, p_world_z) * BORDER_JITTER;
 	}
 	if (!land_biomes.by_climate) {
 		int pick = patches::pick(world_x, world_z, land_seed, land_patch_size, &land_warp, land_biomes.weights);
@@ -573,6 +608,137 @@ void WorldDensity::init_open_terrain_height_noise(int terrain_seed, double surfa
 	height_noise.set_fbm(octaves);
 	height_noise.set_lacunarity(lacunarity);
 	height_noise.set_gain(gain);
+	// The same octaves one by one (FastNoiseLite's FBm moves its seed on by one an octave).
+	octave_noises.clear();
+	double frequency = tmath::maxd(surface_frequency, 0.001);
+	for (int octave = 0; octave < MAX(octaves, 1); octave++) {
+		octave_noises.push_back(TNoise::make(terrain_seed + octave, TNoise::SIMPLEX, frequency, 0));
+		frequency *= lacunarity;
+	}
+	height_lacunarity = lacunarity;
+	height_gain = gain;
+}
+
+double WorldDensity::surface_noise(double p_world_x, double p_world_z) const {
+	if (surface_erosion <= 0.0 || octave_noises.is_empty()) {
+		return height_noise.get_2d(p_world_x, p_world_z);
+	}
+	// Each octave counts for less where the octaves before it already slope steeply.
+	double total = 0.0;
+	double weight = 1.0;
+	double bound = 0.0;
+	double slope_x = 0.0;
+	double slope_z = 0.0;
+	for (const TNoise &octave : octave_noises) {
+		double step = EROSION_STEP / (double)octave.frequency;
+		double value = octave.get_2d(p_world_x, p_world_z);
+		// The slope of the coarser octaves only: the broad shape keeps its full height.
+		total += weight * value / (1.0 + surface_erosion * (slope_x * slope_x + slope_z * slope_z));
+		slope_x += (octave.get_2d(p_world_x + step, p_world_z) - value) / EROSION_STEP * EROSION_SLOPE * weight;
+		slope_z += (octave.get_2d(p_world_x, p_world_z + step) - value) / EROSION_STEP * EROSION_SLOPE * weight;
+		bound += weight;
+		weight *= height_gain;
+	}
+	return total / bound;
+}
+
+double WorldDensity::landform_height(double p_height, double p_world_x, double p_world_z) const {
+	double height = p_height;
+	if (basin_depth > 0.0 && basin_radius > 0.0) {
+		double distance = (double)Vector2((real_t)(p_world_x - basin_center.x), (real_t)(p_world_z - basin_center.y)).length();
+		// A wandering shore, not a circle.
+		if (pond_noise.valid) {
+			distance *= 1.0 + 0.3 * pond_noise.get_2d(p_world_x, p_world_z);
+		}
+		double share = tmath::clampd(1.0 - distance / basin_radius, 0.0, 1.0);
+		height -= basin_depth * share * share * (3.0 - 2.0 * share);
+	}
+	if (pond_depth > 0.0 && pond_noise.valid) {
+		height -= pond_depth * tmath::smoothstep(0.2, 0.6, pond_noise.get_2d(p_world_x, p_world_z));
+	}
+	return height;
+}
+
+void WorldDensity::roll_landform(int p_terrain_seed, int p_choice) {
+	Ref<RandomNumberGenerator> rng = seeded_rng(p_terrain_seed, 6601);
+	// Every number is drawn whatever the landform, so each keeps its value across choices.
+	// The pick from a hash of its own: the generator's first draw clusters over neighbouring seeds.
+	rng->randf();
+	double pick = (double)(thash::of(p_terrain_seed, 6603) & 0xFFFF) / 65536.0;
+	double center_x = rng->randf_range(0.3, 0.7);
+	double center_z = rng->randf_range(0.3, 0.7);
+	double radius_share = rng->randf_range(0.45, 0.75);
+	double depth_share = rng->randf_range(0.9, 1.5);
+	double mesa_level = rng->randf_range(0.4, 0.6);
+	double ridge = rng->randf_range(0.7, 0.95);
+	double canyon_scale = rng->randf_range(2.2, 3.2);
+	double pond_size = rng->randf_range(30.0, 60.0);
+	double erosion = rng->randf_range(0.5, 0.9);
+	int kind = p_choice;
+	if (kind < 0 || kind >= LANDFORM_COUNT) {
+		// Rolling ground most often, each of the others now and then.
+		kind = pick < 0.3 ? LANDFORM_ROLLING : 1 + MIN((int)((pick - 0.3) / 0.14), LANDFORM_COUNT - 2);
+	}
+	landform = kind;
+	Vector3 low = bounds_center - bounds_half;
+	switch (kind) {
+		case LANDFORM_BASIN:
+			basin_center = Vector2((real_t)((double)low.x + (double)bounds_half.x * 2.0 * center_x),
+					(real_t)((double)low.z + (double)bounds_half.z * 2.0 * center_z));
+			basin_radius = radius_share * tmath::mind(bounds_half.x, bounds_half.z);
+			basin_depth = noise_amplitude * depth_share;
+			lake_wetness = 0.35;
+			pond_noise = TNoise::make(p_terrain_seed + 6602, TNoise::SIMPLEX, 1.0 / tmath::maxd(basin_radius * 0.6, 1.0), 2);
+			break;
+		case LANDFORM_MESA:
+			noise_amplitude *= 1.3;
+			curve_cliff = 0.9;
+			curve_cliff_at = mesa_level;
+			curve_cliff_width = 0.04;
+			break;
+		case LANDFORM_RIDGES:
+			surface_ridge = tmath::maxd(surface_ridge, ridge);
+			surface_erosion = tmath::maxd(surface_erosion, erosion);
+			break;
+		case LANDFORM_CANYON:
+			noise_amplitude *= 1.25;
+			river_scale = canyon_scale;
+			surface_erosion = tmath::maxd(surface_erosion, erosion);
+			break;
+		case LANDFORM_PONDS:
+			pond_depth = tmath::clampd(noise_amplitude * 0.5, 1.0, 3.0);
+			noise_amplitude *= 0.6;
+			pond_noise = TNoise::make(p_terrain_seed + 6602, TNoise::SIMPLEX, 1.0 / pond_size, 2);
+			lake_wetness = 0.4;
+			break;
+		default:
+			break;
+	}
+}
+
+String WorldDensity::landform_name(int p_landform) {
+	switch (p_landform) {
+		case LANDFORM_BASIN:
+			return "basin";
+		case LANDFORM_MESA:
+			return "mesa";
+		case LANDFORM_RIDGES:
+			return "ridges";
+		case LANDFORM_CANYON:
+			return "canyon";
+		case LANDFORM_PONDS:
+			return "ponds";
+		default:
+			return "rolling";
+	}
+}
+
+String WorldDensity::landform_summary() const {
+	String out = "landform " + landform_name(landform);
+	if (surface_erosion > 0.0) {
+		out += " worn " + String::num(surface_erosion, 2);
+	}
+	return out;
 }
 
 double WorldDensity::sample_heightmap(double world_x, double world_z) const {
@@ -613,7 +779,7 @@ double WorldDensity::sample_open_terrain_height(double world_x, double world_z) 
 			sample_x += warp_noise_x.get_2d(world_x, world_z) * warp;
 			sample_z += warp_noise_z.get_2d(world_x, world_z) * warp;
 		}
-		double noise_value = height_noise.get_2d(sample_x, sample_z);
+		double noise_value = surface_noise(sample_x, sample_z);
 		double ridge = surface_ridge;
 		if (region_ridge > 0.0) {
 			ridge = tmath::maxd(ridge, region_ridge * mask * region_strength);
@@ -634,9 +800,13 @@ double WorldDensity::sample_open_terrain_height(double world_x, double world_z) 
 			amplitude *= tmath::lerpd(1.0, tmath::lerpd(region_lowland, 1.0, mask), region_strength);
 		}
 		height = (double)bounds_center.y + (unit * 2.0 - 1.0) * amplitude + surface_height_offset;
+		height = landform_height(height, world_x, world_z);
 	}
 	if (terrace_enabled) {
 		height = terrace_height(height, world_x, world_z);
+	}
+	if (rivers.is_valid()) {
+		height -= rivers->carve_at(world_x, world_z);
 	}
 	if (flat_spot_count > 0) {
 		height = flat_spot_height(height, world_x, world_z);
@@ -752,7 +922,7 @@ void WorldDensity::roll_terraces(int terrain_seed, double chance, const Vector2 
 }
 
 void WorldDensity::roll_surface(int terrain_seed, const Vector2 &power_range, double warp_chance,
-		const Vector2 &warp_range, double ridge_chance, const Vector2 &ridge_range) {
+		const Vector2 &warp_range, double ridge_chance, const Vector2 &ridge_range, const Vector2 &erosion_range) {
 	Ref<RandomNumberGenerator> rng = seeded_rng(terrain_seed, 4409);
 	surface_power = rng->randf_range(MIN(power_range.x, power_range.y), MAX(power_range.x, power_range.y));
 	double warp_rolled = rng->randf();
@@ -761,6 +931,8 @@ void WorldDensity::roll_surface(int terrain_seed, const Vector2 &power_range, do
 	double ridge_rolled = rng->randf();
 	double ridge = rng->randf_range(MIN(ridge_range.x, ridge_range.y), MAX(ridge_range.x, ridge_range.y));
 	surface_ridge = ridge_rolled < ridge_chance ? ridge : 0.0;
+	// Drawn last, so the numbers above keep what the seed rolled before the surface was worn.
+	surface_erosion = tmath::maxd(draw(rng, erosion_range), 0.0);
 	init_warp_noise(terrain_seed);
 }
 
@@ -1033,6 +1205,17 @@ void WorldDensity::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("land_biome", "world_x", "world_z"), &WorldDensity::land_biome);
 	ClassDB::bind_method(D_METHOD("land_summary"), &WorldDensity::land_summary);
 	ClassDB::bind_method(D_METHOD("climate_at", "world_x", "world_z"), &WorldDensity::climate_at);
+	ClassDB::bind_method(D_METHOD("surface_noise", "world_x", "world_z"), &WorldDensity::surface_noise);
+	ClassDB::bind_method(D_METHOD("roll_landform", "terrain_seed", "choice"), &WorldDensity::roll_landform);
+	ClassDB::bind_method(D_METHOD("landform_summary"), &WorldDensity::landform_summary);
+	ClassDB::bind_integer_constant(get_class_static(), "", "LANDFORM_ROLLING", LANDFORM_ROLLING);
+	ClassDB::bind_integer_constant(get_class_static(), "", "LANDFORM_BASIN", LANDFORM_BASIN);
+	ClassDB::bind_integer_constant(get_class_static(), "", "LANDFORM_MESA", LANDFORM_MESA);
+	ClassDB::bind_integer_constant(get_class_static(), "", "LANDFORM_RIDGES", LANDFORM_RIDGES);
+	ClassDB::bind_integer_constant(get_class_static(), "", "LANDFORM_CANYON", LANDFORM_CANYON);
+	ClassDB::bind_integer_constant(get_class_static(), "", "LANDFORM_PONDS", LANDFORM_PONDS);
+	ClassDB::bind_integer_constant(get_class_static(), "", "LANDFORM_COUNT", LANDFORM_COUNT);
+	ClassDB::bind_static_method("WorldDensity", D_METHOD("landform_name", "landform"), &WorldDensity::landform_name);
 	ClassDB::bind_method(D_METHOD("set_climate_shift", "warmth_shift", "wetness_shift"), &WorldDensity::set_climate_shift);
 	ClassDB::bind_method(D_METHOD("termite_mounds_in", "area"), &WorldDensity::termite_mounds_in);
 	ClassDB::bind_method(D_METHOD("sample_open_terrain_height", "world_x", "world_z"), &WorldDensity::sample_open_terrain_height);
@@ -1043,7 +1226,7 @@ void WorldDensity::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("flat_spot_points"), &WorldDensity::flat_spot_points);
 	ClassDB::bind_method(D_METHOD("terrace_height", "height", "world_x", "world_z"), &WorldDensity::terrace_height);
 	ClassDB::bind_method(D_METHOD("roll_terraces", "terrain_seed", "chance", "step_range", "strength_range", "coverage", "force"), &WorldDensity::roll_terraces, DEFVAL(false));
-	ClassDB::bind_method(D_METHOD("roll_surface", "terrain_seed", "power_range", "warp_chance", "warp_range", "ridge_chance", "ridge_range"), &WorldDensity::roll_surface);
+	ClassDB::bind_method(D_METHOD("roll_surface", "terrain_seed", "power_range", "warp_chance", "warp_range", "ridge_chance", "ridge_range", "erosion_range"), &WorldDensity::roll_surface, DEFVAL(Vector2(0.15, 0.55)));
 	ClassDB::bind_method(D_METHOD("init_warp_noise", "terrain_seed"), &WorldDensity::init_warp_noise);
 	ClassDB::bind_method(D_METHOD("surface_summary"), &WorldDensity::surface_summary);
 	ClassDB::bind_method(D_METHOD("terrace_summary"), &WorldDensity::terrace_summary);
@@ -1106,6 +1289,15 @@ void WorldDensity::_bind_methods() {
 	WD_PROP(ARRAY, solids)
 	WD_PROP(OBJECT, caves)
 	WD_PROP(OBJECT, lakes)
+	WD_PROP(OBJECT, rivers)
+	WD_PROP(FLOAT, surface_erosion)
+	WD_PROP(INT, landform)
+	WD_PROP(FLOAT, river_scale)
+	WD_PROP(FLOAT, lake_wetness)
+	WD_PROP(FLOAT, basin_depth)
+	WD_PROP(FLOAT, pond_depth)
+	WD_PROP(VECTOR2, basin_center)
+	WD_PROP(FLOAT, basin_radius)
 	WD_PROP(OBJECT, terrain_edits)
 #undef WD_PROP
 }

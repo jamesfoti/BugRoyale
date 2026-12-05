@@ -180,7 +180,7 @@ Ref<LakeMap> LakeMap::build(const WorldDensity &p_density, double p_amount) {
 		double spill = filled[start];
 		double lowest_x = map->origin_x + ((double)(lowest % map->width) + 0.5) * CELL;
 		double lowest_z = map->origin_z + ((double)(lowest / map->width) + 0.5) * CELL;
-		double wetness = (double)p_density.climate_at(lowest_x, lowest_z).y;
+		double wetness = (double)p_density.climate_at(lowest_x, lowest_z).y + p_density.lake_wetness;
 		double share = tmath::smoothstep(WET_START, WET_FULL, wetness) * tmath::clampd(p_amount, 0.0, 1.0);
 		double level = MIN(bottom + (spill - bottom) * share, spill - RIM_MARGIN);
 		if (level - bottom < MIN_DEPTH) {

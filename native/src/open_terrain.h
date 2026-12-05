@@ -47,7 +47,16 @@ namespace godot {
 	X(shaft_share, 0.45, 0.05, "0,1,0.05")                           \
 	X(shaft_lean, 0.14, 0.01, "0.02,0.5,0.01")                       \
 	X(ceiling_jag, 1.4, 0.1, "0,4,0.1")                              \
-	X(rubble, 0.5, 0.1, "0,2,0.1")
+	X(rubble, 0.5, 0.1, "0,2,0.1")                                \
+	X(zone_size, 260.0, 10.0, "80,600,10")                                \
+	X(zone_share, 0.45, 0.05, "0,1,0.05")                                \
+	X(bed_dip, 0.05, 0.01, "0,0.3,0.01")                                \
+	X(bed_dip_turn, 0.0, 0.05, "0,6.3,0.05")                                \
+	X(tunnel_squash, 1.7, 0.1, "0.5,3,0.1")                                \
+	X(canyon_share, 0.5, 0.05, "0,1,0.05")                                \
+	X(canyon_depth, 7.0, 0.5, "0,20,0.5")                                \
+	X(room_reach, 9.0, 0.5, "0,30,0.5")                                \
+	X(shaft_wander, 5.0, 0.5, "0,15,0.5")
 
 class OpenTerrain : public ChunkedTerrainWorld {
 	GDCLASS(OpenTerrain, ChunkedTerrainWorld)
@@ -62,6 +71,15 @@ public:
 	enum Regions { REGIONS_SEEDED, REGIONS_PLAIN };
 	enum Relief { RELIEF_SEEDED, RELIEF_NONE };
 	enum CaveRoll { CAVE_ROLL_SEEDED, CAVE_ROLL_FIXED };
+	enum LandformChoice {
+		LANDFORM_SEEDED,
+		LANDFORM_ROLLING,
+		LANDFORM_BASIN,
+		LANDFORM_MESA,
+		LANDFORM_RIDGES,
+		LANDFORM_CANYON,
+		LANDFORM_PONDS,
+	};
 
 	OpenTerrain();
 
@@ -82,6 +100,8 @@ public:
 	Vector2 character_warp = Vector2(10.0, 40.0);
 	double character_ridge_chance = 0.35;
 	Vector2 character_ridge = Vector2(0.2, 0.5);
+	// How strongly a seed wears its surface (WorldDensity.surface_erosion).
+	Vector2 character_erosion = Vector2(0.15, 0.55);
 	int noise_roll = NOISE_ROLL_FIXED;
 	Vector2 roll_frequency = Vector2(0.004, 0.01);
 	Vector2 roll_amplitude = Vector2(8.0, 40.0);
@@ -111,6 +131,9 @@ public:
 	double wetness_shift = 0.0;
 	// How full the hollows of the ground fill with lakes, where the climate is wet (0: none).
 	double lakes = 1.0;
+	// How many rivers cut the ground (0: none), and the map's landform (Seeded rolls one).
+	double rivers = 1.0;
+	int landform = LANDFORM_SEEDED;
 	Array land_biomes;
 	// The features (`BiomeFeature`) this map raises; a feature a biome lists stands only on a map
 	// that lists it too.
@@ -164,6 +187,7 @@ public:
 	OT_ACCESSORS(Vector2, character_warp)
 	OT_ACCESSORS(double, character_ridge_chance)
 	OT_ACCESSORS(Vector2, character_ridge)
+	OT_ACCESSORS(Vector2, character_erosion)
 	OT_ACCESSORS(int, noise_roll)
 	OT_ACCESSORS(Vector2, roll_frequency)
 	OT_ACCESSORS(Vector2, roll_amplitude)
@@ -191,6 +215,8 @@ public:
 	OT_ACCESSORS(double, warmth_shift)
 	OT_ACCESSORS(double, wetness_shift)
 	OT_ACCESSORS(double, lakes)
+	OT_ACCESSORS(double, rivers)
+	OT_ACCESSORS(int, landform)
 	OT_ACCESSORS(double, cave_patch_size)
 	OT_ACCESSORS(int, cave_roll)
 	OT_ACCESSORS(Vector2, cave_range_tunnel_depth)
@@ -286,3 +312,4 @@ VARIANT_ENUM_CAST(OpenTerrain::NoiseRoll);
 VARIANT_ENUM_CAST(OpenTerrain::Regions);
 VARIANT_ENUM_CAST(OpenTerrain::Relief);
 VARIANT_ENUM_CAST(OpenTerrain::CaveRoll);
+VARIANT_ENUM_CAST(OpenTerrain::LandformChoice);

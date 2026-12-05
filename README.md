@@ -243,6 +243,7 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_terrain_liquids.gd` | The liquids on chunks seeded by hand: liquid falls to the floor and spreads level without losing volume, a wall holds a pool until a door is dug in it and the sides even out, a cell filled in pushes its liquid up, `liquid_at` gives the depth and the liquid, liquid waits at a chunk not built yet and runs in once it is, a dry chunk far from liquid is not kept, and the mesh is coloured by liquid |
 | `test_lakes.gd` | The lakes: a bowl in a wet climate holds one lake just under its rim, half full at half the amount, none in a dry climate or at nothing, and a chunk's seed fills the open cells under the lake's level and leaves those over it dry |
 | `test_liquid_gameplay.gd` | The liquids in play on a small wet map: a `LiquidSource` pours its volume into the lake, `LiquidHazards` hurts in sewage and not in water, a head under the lake runs out of breath, and `MapInfo` counts a point under it as under water |
+| `test_natural_terrain.gd` | The ground's natural shapes: a wet sloping valley drains into one river down its floor, cut into the ground and filled part way, none dry or at nothing; a seed rolls the same landform each time and every one turns up over the seeds, a basin sinks its middle by its depth and leaves the ground beyond it; erosion changes the surface and keeps it in range; caves keep to districts with solid rock between, the rock layers tilt, canyons add air under the tunnels, rooms open only beside a passage, shafts wander, and the underground is mostly rock |
 | `test_loose_rock.gd` | The loose rock pass on a chunk's field: a lone solid sample with air all round it is cleared and a lump over the limit kept, a lump on a chunk seam is judged the same from both sides, rock built with the brush stays while rock a dig thinned goes, a row of cave chunks loses only rock and agrees on every shared face, and the limit travels in the settings |
 
 GUT and `test/` are excluded from both export presets, so nothing test-related ships.
@@ -417,7 +418,30 @@ noise into curved ridges and bays, and on a third a ridged mix that puts sharp c
 lines. The ranges and chances are under **Character** on the `TerrainWorld` node; **Plain**
 turns it all off, and a chance of 1 with a narrow range forces one trait to study it. The
 rebuild line names what the seed rolled. These come from the techniques in Red Blob Games'
-terrain-from-noise notes.
+terrain-from-noise notes. The character also **wears** the surface (0.15 to 0.55, the **Character Erosion** range): each
+octave of the height noise counts for less where the coarser octaves already slope
+steeply, while the broad shape keeps its height (Inigo Quilez's eroded noise), so ridges stay sharp and valleys come out smooth and
+branching, as water wears real ground.
+
+Every seed also rolls a **Landform** (Biomes group; Seeded, or pick one): rolling ground
+three times in ten, else a **basin** (a wide hollow a third to three quarters of the map
+across, sunk about the noise's amplitude with a wandering shore, its lake filled as if the climate
+were wetter), a
+**mesa** (taller ground stepped by sharp cliffs into plateaus), **ridges** (a strong ridged
+mix, well worn), a **canyon** (taller, well worn, its rivers cutting two to three times as
+deep) or **ponds** (lower, pitted with hollows 30 to 60 m apart that fill as if wetter).
+The crawlspace keeps rolling ground. The rebuild line names the landform and the wear.
+
+**Rivers** (`RiverMap`, the terrain's **Rivers** amount, 0 to 1): a priority flood over the
+heights on a 4 m grid gives every point the neighbour its water runs to, and each point
+gathers the rain of everything upstream (rain from the climate's wetness, little in a
+desert). Where the catchment passes 25000 m² of full rain the point is a river, 2 to 9 m
+wide as its catchment grows, cut about a third as deep with banks sloping out, deeper on a
+taller map, and filled 0.6 full with still water that runs once disturbed. The grid is read
+through a slow warp, so a channel meanders up to 8 m off the grid's lines. The rivers cut
+the ground before the lakes are found, so a lake's outflow notches its rim; the crawlspace
+has none. Land kinds no longer meet on a smooth line: the border wanders 6 m off it, and the
+ground's tint blends with the kind a few metres off, so neighbouring kinds mix at their edge.
 
 Over that, a seed layers more, each layer a group on the `TerrainWorld` node with a
 switch, a chance and ranges, and each named in the rebuild line:
@@ -462,8 +486,20 @@ switch, a chance and ranges, and each named in the rebuild line:
   ten, cut by **bedding floors** every 24 to 48 m, so the rooms have floors to stand on;
   the tunnels run through them. **Halls**: a very slow noise opens a chamber or two a
   world in the deep band, far bigger than any cavern. **Shafts**: in spots a map picks,
-  vertical pits run from the tunnels to bedrock through the seams, tying the bands
-  together. **Carved systems**, Minecraft's old carver beside its noise caves: a seed's
+  pits run from the tunnels to bedrock through the seams, tying the bands
+  together, wandering 3 to 8 m this way and that as they go down. **Districts**, as
+  real caves keep to the rock that dissolves: a slow noise 180 to 340 m across gives
+  35 to 50 in a hundred of the underground caves at all, and the tunnels, rooms, halls and shafts
+  fade out at a district's edge, so solid rock stands between them and only the carved
+  systems cross it. **Layers**: the tunnels run low and wide, 1.4 to 2.1 times as wide as
+  tall, along rock layers tilted 2 to 10 in a hundred in a direction of the seed's, so they
+  follow the bedding instead of wandering in every direction. **Canyons**: under some
+  tunnels (a share of the map by a slow noise) a tall slot a third as wide runs 4 to 9 m
+  down from the tunnel's floor, where a stream once cut down. **Rooms by passages**: a
+  cavern opens only within 4 to 9 m of a tunnel or carved passage, where water widened
+  it, so no room stands sealed in the rock. All of these are rolled from a generator of
+  their own, so every earlier number a seed rolled stays the same; on Fixed they are
+  sliders like the rest (Room Reach 0 lets rooms open anywhere). **Carved systems**, Minecraft's old carver beside its noise caves: a seed's
   handful of passages (ten to twenty-four a square kilometre) each start at a mouth on
   the steepest ground of a few candidates, a hillside or cliff face, and worm down as a
   random walk of capsules that curves with a persistent lean, swells and pinches,
@@ -567,7 +603,8 @@ each point to the level its water would spill out at, and each hollow fills part
 by the climate's wetness at its deepest point (none under 0.35, brimming from 0.75), 0.3 m
 under the rim it found so a notch between its points does not let it out. The terrain's
 **Lakes** amount (Biomes group, 0 to 1) scales every hollow's share; the crawlspace sets it to
-0. A chunk's seed fills the open cells of a lake's columns from its level down to the ground.
+0. A hollow holds no lake under 300 m² or 0.75 m deep. A chunk's seed fills the open cells of a
+lake's columns from its level down to the ground.
 The map's own water, lakes and aquifers alike, stays as it was made until something disturbs
 it, as a Minecraft lake does: a dig beside a lake lets it run into the hole, and a lake whose
 rim the dig breaks drains down to the gap. The rebuild line counts the lakes and their area.
@@ -666,7 +703,7 @@ Each mode is a one-node scene in `modes/` (`burrow.tscn`, `hold_out.tscn`, `slay
 carrying the mode script, and the loading screen instantiates that scene onto the map. Every
 number a mode runs on is an exported property of that node: open the scene, select the root,
 and the inspector shows them in groups (Burrow: Match, Hornets, Husks, Raiders, Spiders,
-Colony, Founding, Food, Eggs; Hold Out: squad size, build timers, approaches; Slayer and the
+Prowlers, Colony, Founding, Food, Eggs; Hold Out: squad size, build timers, approaches; Slayer and the
 competitive base: team names and colours, the clock, respawn and kill limits), each with its
 doc comment as the tooltip. The script holds the default; the scene saves only the values
 that differ, and the inspector's reset arrow goes back to the script's number. Identifiers
