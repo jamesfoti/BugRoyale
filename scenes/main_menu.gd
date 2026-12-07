@@ -9,6 +9,7 @@ const LOADING_SCREEN_SCENE_PATH: String = "res://scenes/loading_screen.tscn"
 const PREVIEW_FRAMING_PADDING: float = 1.15
 
 const PAGE_DESCRIPTION_COLOR: Color = Color(0.78, 0.82, 0.9)
+const SEED_INVALID_COLOR: Color = Color(1.0, 0.55, 0.5)
 
 var _preview_player_scenes: Dictionary[LoadingScreen.PlayerCharacter, PackedScene] = {}
 var _preview_instance: Node3D
@@ -28,6 +29,9 @@ var _format_row: HBoxContainer
 var _page_scrolls: Dictionary = {}
 var _chosen_mode_id: String = ""
 var _chosen_format_id: String = ""
+## The world seed box on the mode page and the line under it.
+var _seed_edit: LineEdit
+var _seed_note: Label
 
 ## The title and button column. Hidden while a page is open, the way the pause menu hides its
 ## own panel behind Settings, so nothing shows through.
@@ -57,6 +61,8 @@ func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
 	_sky_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# A seeded match leaves saved worlds alone; back at the menu they load and save again.
+	WorldSave.enabled = true
 	_set_preview_viewport_active(false)
 	_title.text = str(ProjectSettings.get_setting("application/config/name", "BugRoyale"))
 	_setup_preview_scenes()
@@ -300,6 +306,8 @@ func _on_mode_pressed(mode_id: String) -> void:
 		return
 	_map_page_title.text = mode_info.get("name", "") + ": Choose a Map"
 	_map_page_description.text = mode_info.get("description", "")
+	if _typed_seed() != 0:
+		_map_page_description.text += "\nWorld seed %d" % _typed_seed()
 	_rebuild_format_row()
 	_rebuild_map_buttons()
 	_mode_page.visible = false
@@ -385,10 +393,74 @@ func _start_match(map_id: String) -> void:
 	var solo: bool = int(ModeCatalog.format(_chosen_format_id).get("teams", 2)) == 0
 	if mode_info.has("forced_character") and not solo:
 		_set_selected_character(mode_info["forced_character"])
+	# A typed seed builds that ground (as a bug report names it). In a persistent mode that is a
+	# one-off: the saved world was dug on other ground, so it is neither loaded nor saved over.
+	var seed_value: int = _typed_seed()
+	LoadingScreen.chosen_terrain_seed = seed_value
+	LoadingScreen.pending_terrain_seed = seed_value
+	WorldSave.enabled = seed_value == 0
 	LoadingScreen.pending_mode_id = _chosen_mode_id
 	LoadingScreen.pending_format_id = _chosen_format_id
 	LoadingScreen.pending_scene_path = ModeCatalog.map_scene(map_id)
 	get_tree().change_scene_to_file(LOADING_SCREEN_SCENE_PATH)
+
+
+## The seed in the box, or 0 (a fresh world) when it is empty or not a whole number.
+func _typed_seed() -> int:
+	var text: String = _seed_edit.text.strip_edges()
+	if not text.is_valid_int():
+		return 0
+	return text.to_int()
+
+
+## The world seed box: empty plays a fresh world each match, a number builds that one (the seed
+## a bug report or the debug HUD shows), for every mode.
+func _build_seed_row() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var label := Label.new()
+	label.text = "World seed"
+	row.add_child(label)
+	_seed_edit = LineEdit.new()
+	_seed_edit.name = "SeedEdit"
+	_seed_edit.placeholder_text = "Random"
+	_seed_edit.max_length = 10
+	_seed_edit.clear_button_enabled = true
+	_seed_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_seed_edit.tooltip_text = "A seed from a bug report or the debug HUD (F3) builds that world again."
+	if LoadingScreen.chosen_terrain_seed != 0:
+		_seed_edit.text = str(LoadingScreen.chosen_terrain_seed)
+	_seed_edit.text_changed.connect(func(_text: String) -> void: _update_seed_note())
+	row.add_child(_seed_edit)
+	box.add_child(row)
+	_seed_note = Label.new()
+	_seed_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_seed_note.custom_minimum_size = Vector2(400, 0)
+	_seed_note.add_theme_font_size_override("font_size", 13)
+	box.add_child(_seed_note)
+	_update_seed_note()
+	return box
+
+
+func _update_seed_note() -> void:
+	var text: String = _seed_edit.text.strip_edges()
+	var color: Color = PAGE_DESCRIPTION_COLOR
+	if text.is_empty():
+		_seed_note.text = "Empty: a fresh world every match."
+	elif not text.is_valid_int() or text.to_int() == 0:
+		_seed_note.text = "Not a seed: type a whole number, or leave it empty."
+		color = SEED_INVALID_COLOR
+	else:
+		_seed_note.text = (
+			"World %d in every mode. Burrow on it is a one-off: your colony is not saved over."
+			% text.to_int()
+		)
+	_seed_note.add_theme_color_override("font_color", color)
+	# The note's height changes with its text: the page sizes again once it is laid out.
+	if _mode_page != null and _mode_page.visible:
+		_fit_page.call_deferred(_mode_page)
 
 
 ## One button per mode with its description underneath; the persistent Burrow sits apart from
@@ -417,6 +489,7 @@ func _build_mode_page() -> void:
 		entry.add_child(description)
 		column.add_child(entry)
 		_mode_buttons[mode_id] = button
+	column.add_child(_build_seed_row())
 	var back := Button.new()
 	back.text = "Back"
 	back.pressed.connect(_close_mode_page)

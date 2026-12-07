@@ -31,6 +31,9 @@ static var last_terrain_seed: int = 0
 ## Seed to use for the next match instead of rolling one (a host hands its seed to every peer so
 ## they all build the same map); 0 rolls. Consumed by the next load.
 static var pending_terrain_seed: int = 0
+## The seed typed on the main menu (0: a fresh one every match). Play Again keeps it, so a seeded
+## match comes back on the same ground.
+static var chosen_terrain_seed: int = 0
 
 ## Resolved once per load: the synchronous fallback must get the same map the threaded load
 ## was given, not the default scene (pending_scene_path is consumed on first use).
@@ -237,6 +240,7 @@ static func restart_current(tree: SceneTree) -> void:
 	pending_scene_path = current_scene_path
 	pending_mode_id = current_mode_id
 	pending_format_id = current_format_id
+	pending_terrain_seed = chosen_terrain_seed
 	tree.change_scene_to_file("res://scenes/loading_screen.tscn")
 
 

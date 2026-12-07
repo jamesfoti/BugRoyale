@@ -195,6 +195,11 @@ the mode's status line, frame times and the last terrain edits, and the tail of 
 as `log.txt`. "Open folder" shows it so the whole folder can be attached to an issue or a
 message. Esc closes the form. The autoload is `gui/bug_reporter.tscn`.
 
+To play a report's world again, type its seed in the **World seed** box under the game modes
+(Play). Every mode then builds that world, and Play Again keeps it; empty, each match rolls a
+fresh one. A seeded Burrow is a one-off: the saved colony was dug on other ground, so it is
+neither loaded nor saved over. The seed of the match you are in shows in the debug HUD (F3).
+
 ### Style
 
 Every script follows the official
