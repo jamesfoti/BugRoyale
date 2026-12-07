@@ -73,7 +73,7 @@ const float FLAT_STEP = 0.001f;
 
 } // namespace
 
-Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount) {
+Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount, double p_voxel) {
 	Ref<RiverMap> rivers;
 	rivers.instantiate();
 	RiverMap *map = rivers.ptr();
@@ -96,7 +96,7 @@ Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount) {
 	drains_to.resize(count);
 	closed.resize(count);
 	map->carve.resize(count);
-	map->water.resize(count);
+	map->freeboard.resize(count);
 	for (int z = 0; z < map->depth; z++) {
 		for (int x = 0; x < map->width; x++) {
 			int index = x + z * map->width;
@@ -105,7 +105,7 @@ Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount) {
 			drains_to[index] = -1;
 			closed[index] = 0;
 			map->carve[index] = 0.0f;
-			map->water[index] = 0.0f;
+			map->freeboard[index] = (float)DRY_FREEBOARD;
 		}
 	}
 	// The flood: lowest first from the edges, each point draining to the one it was reached from.
@@ -161,12 +161,15 @@ Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount) {
 	// The channels, carved with sloping banks; a deeper map cuts deeper rivers.
 	double start = CATCHMENT / tmath::clampd(p_amount, 0.05, 1.0);
 	double scale = tmath::clampd(p_density.noise_amplitude / 4.0, 0.4, 1.5) * p_density.river_scale;
+	double least_width = tmath::maxd(MIN_WIDTH, p_voxel * LEAST_VOXELS_ACROSS);
+	double least_cut = p_voxel * LEAST_VOXELS_DEEP;
 	for (int index = 0; index < count; index++) {
 		if (catchment[index] >= start && drains_to[index] >= 0) {
 			fed[drains_to[index]] = 1;
 		}
 	}
-	// How far each point is from the channel whose water it holds: the nearest one sets its level.
+	// How far each point is from the channel whose water it holds: the nearest one sets how far
+	// under its banks the water stands.
 	LocalVector<float> water_distance;
 	water_distance.resize(count);
 	for (int index = 0; index < count; index++) {
@@ -180,11 +183,12 @@ Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount) {
 			map->river_count += 1;
 		}
 		map->length += CELL;
-		double river_width = tmath::clampd(MIN_WIDTH * std::sqrt(catchment[index] / start), MIN_WIDTH, MAX_WIDTH);
-		double cut = tmath::clampd(river_width * DEPTH_PER_WIDTH, 0.8, 3.0) * scale;
+		double river_width = tmath::maxd(
+				tmath::clampd(MIN_WIDTH * std::sqrt(catchment[index] / start), MIN_WIDTH, MAX_WIDTH), least_width);
+		double cut = tmath::maxd(tmath::clampd(river_width * DEPTH_PER_WIDTH, 0.8, 3.0) * scale, least_cut);
 		double half = river_width * 0.5;
 		double reach = half + cut * BANK_PER_DEPTH + CELL * 0.5;
-		double water_depth = cut * WATER_FILL;
+		double dry_bank = cut * (1.0 - WATER_FILL);
 		int x = index % map->width;
 		int z = index / map->width;
 		int span = tmath::ceili(reach / CELL);
@@ -202,9 +206,9 @@ Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount) {
 				int near = near_x + near_z * map->width;
 				double profile = 1.0 - tmath::smoothstep(half, reach, distance);
 				map->carve[near] = MAX(map->carve[near], (float)(cut * profile));
-				if (distance <= half + CELL * 0.5 && (float)distance < water_distance[near]) {
+				if ((float)distance < water_distance[near]) {
 					water_distance[near] = (float)distance;
-					map->water[near] = (float)water_depth;
+					map->freeboard[near] = (float)dry_bank;
 				}
 			}
 		}
@@ -212,13 +216,13 @@ Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount) {
 	return rivers;
 }
 
-Ref<RiverMap> RiverMap::build_for(const Ref<WorldDensity> &p_density, double p_amount) {
+Ref<RiverMap> RiverMap::build_for(const Ref<WorldDensity> &p_density, double p_amount, double p_voxel) {
 	if (p_density.is_null()) {
 		Ref<RiverMap> none;
 		none.instantiate();
 		return none;
 	}
-	return build(**p_density, p_amount);
+	return build(**p_density, p_amount, p_voxel);
 }
 
 Vector2 RiverMap::warped_grid(double p_world_x, double p_world_z) const {
@@ -231,6 +235,10 @@ double RiverMap::carve_at(double p_world_x, double p_world_z) const {
 	if (width <= 0 || river_count == 0) {
 		return 0.0;
 	}
+	return read(carve, p_world_x, p_world_z);
+}
+
+double RiverMap::read(const LocalVector<float> &p_grid, double p_world_x, double p_world_z) const {
 	Vector2 grid = warped_grid(p_world_x, p_world_z);
 	double grid_x = (double)grid.x;
 	double grid_z = (double)grid.y;
@@ -243,7 +251,7 @@ double RiverMap::carve_at(double p_world_x, double p_world_z) const {
 		int corner_x = tmath::clampi(x + (corner & 1), 0, width - 1);
 		int corner_z = tmath::clampi(z + (corner >> 1), 0, depth - 1);
 		double weight = ((corner & 1) != 0 ? share_x : 1.0 - share_x) * ((corner >> 1) != 0 ? share_z : 1.0 - share_z);
-		total += (double)carve[corner_x + corner_z * width] * weight;
+		total += (double)p_grid[corner_x + corner_z * width] * weight;
 	}
 	return total;
 }
@@ -252,13 +260,11 @@ double RiverMap::water_depth_at(double p_world_x, double p_world_z) const {
 	if (width <= 0 || river_count == 0) {
 		return 0.0;
 	}
-	Vector2 grid = warped_grid(p_world_x, p_world_z);
-	int x = tmath::roundi((double)grid.x);
-	int z = tmath::roundi((double)grid.y);
-	if (x < 0 || z < 0 || x >= width || z >= depth) {
+	double cut = read(carve, p_world_x, p_world_z);
+	if (cut <= 0.0) {
 		return 0.0;
 	}
-	return (double)water[x + z * width];
+	return tmath::maxd(cut - read(freeboard, p_world_x, p_world_z), 0.0);
 }
 
 String RiverMap::summary() const {
@@ -269,7 +275,7 @@ String RiverMap::summary() const {
 }
 
 void RiverMap::_bind_methods() {
-	ClassDB::bind_static_method("RiverMap", D_METHOD("build", "density", "amount"), &RiverMap::build_for);
+	ClassDB::bind_static_method("RiverMap", D_METHOD("build", "density", "amount", "voxel"), &RiverMap::build_for, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("carve_at", "world_x", "world_z"), &RiverMap::carve_at);
 	ClassDB::bind_method(D_METHOD("water_depth_at", "world_x", "world_z"), &RiverMap::water_depth_at);
 	ClassDB::bind_method(D_METHOD("get_river_count"), &RiverMap::get_river_count);

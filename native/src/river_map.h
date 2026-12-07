@@ -37,10 +37,18 @@ public:
 	// How far the warp bends a channel off its grid line, and how long its bends are.
 	static constexpr double MEANDER = 8.0;
 	static constexpr double MEANDER_LENGTH = 70.0;
+	// The least a channel is, in the terrain's voxels. Narrower or shallower than about one, the
+	// ground cannot show the cut and the water stands in slabs on the grass; and the water must
+	// stand about a voxel deep, as a cell whose middle is under the bed is ground and the thin
+	// part of the water over it in the cell above does not show (a river broke into pieces
+	// wherever its bed lay a little over the cells' middles).
+	static constexpr double LEAST_VOXELS_ACROSS = 3.0;
+	static constexpr double LEAST_VOXELS_DEEP = 2.5;
 
-	// The map's rivers; `p_amount` scales how many there are (0: none).
-	static Ref<RiverMap> build(const WorldDensity &p_density, double p_amount);
-	static Ref<RiverMap> build_for(const Ref<WorldDensity> &p_density, double p_amount);
+	// The map's rivers; `p_amount` scales how many there are (0: none); `p_voxel` is the
+	// terrain's voxel size (0: no least size).
+	static Ref<RiverMap> build(const WorldDensity &p_density, double p_amount, double p_voxel);
+	static Ref<RiverMap> build_for(const Ref<WorldDensity> &p_density, double p_amount, double p_voxel);
 
 	// How deep the channels cut the ground at a point (0 away from them).
 	double carve_at(double p_world_x, double p_world_z) const;
@@ -56,7 +64,13 @@ private:
 	int width = 0;
 	int depth = 0;
 	LocalVector<float> carve;
-	LocalVector<float> water;
+	// How far under the uncut ground the nearest channel's water stands (`DRY_FREEBOARD` away from
+	// any): a point holds water where it is cut deeper than this, so the water follows the
+	// channel's own smooth shape and reads unbroken between the grid's points.
+	LocalVector<float> freeboard;
+	static constexpr double DRY_FREEBOARD = 5.0;
+	// A grid read smoothly between its points through the warp.
+	double read(const LocalVector<float> &p_grid, double p_world_x, double p_world_z) const;
 	TNoise meander_x;
 	TNoise meander_z;
 

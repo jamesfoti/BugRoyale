@@ -259,7 +259,8 @@ Ref<WorldDensity> OpenTerrain::_build_world_density(const Ref<TerrainSettings> &
 	// The rivers cut the ground as the landform and climate left it; the landings are levelled
 	// again on the cut ground.
 	if (settings->open_terrain_rivers > 0.0) {
-		density->rivers = RiverMap::build(**density, settings->open_terrain_rivers);
+		double voxel = settings->chunk_world_size / (double)MAX(settings->cells_per_axis, 1);
+		density->rivers = RiverMap::build(**density, settings->open_terrain_rivers, voxel);
 		density->prepare_flat_spots();
 	}
 	// After every layer of the surface, so the cave mouths sit on the ground as built.

@@ -438,8 +438,12 @@ heights on a 4 m grid gives every point the neighbour its water runs to, and eac
 gathers the rain of everything upstream (rain from the climate's wetness, little in a
 desert). Where the catchment passes 25000 m² of full rain the point is a river, 2 to 9 m
 wide as its catchment grows, cut about a third as deep with banks sloping out, deeper on a
-taller map, and filled 0.6 full with still water that runs once disturbed. The grid is read
-through a slow warp, so a channel meanders up to 8 m off the grid's lines. The rivers cut
+taller map, and filled 0.6 full with still water that runs once disturbed. However flat the
+map, a channel is at least 3 voxels wide and 2.5 deep, so the ground shows the cut and the
+water stands about a voxel deep in it (thinner, it showed as slabs and broken pieces). The
+water is read as smoothly as the cut, filling it wherever it is deeper than the banks' share,
+so it follows the channel unbroken. The grid is read through a slow warp, so a channel
+meanders up to 8 m off the grid's lines. The rivers cut
 the ground before the lakes are found, so a lake's outflow notches its rim; the crawlspace
 has none. Land kinds no longer meet on a smooth line: the border wanders up to 10 m off it in
 bends about 45 m long and finer, and the two kinds' tints fade into each other over 10 m either

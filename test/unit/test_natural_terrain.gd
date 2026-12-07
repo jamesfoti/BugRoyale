@@ -11,16 +11,22 @@ const SEED: int = 7
 const HALF := Vector3(128.0, 64.0, 128.0)
 
 
-## A valley along z, its floor falling toward the -z edge, its sides rising to the x edges.
-func _valley(wetness_shift: float) -> WorldDensity:
+## A valley along z, its floor falling toward the -z edge, its sides rising to the x edges, the
+## whole `amplitude` metres high (a deeper map cuts deeper rivers); `diagonal` turns it to run
+## corner to corner, across the river grid's lines.
+func _valley(wetness_shift: float, amplitude: float = 10.0, diagonal: bool = false) -> WorldDensity:
 	var image := Image.create(65, 65, false, Image.FORMAT_RGB8)
 	for z: int in 65:
 		for x: int in 65:
 			var side: float = absf(x - 32) / 32.0
-			var value: float = clampf(0.2 + side * 0.6 + float(z) / 64.0 * 0.15, 0.0, 1.0)
+			var along: float = float(z) / 64.0
+			if diagonal:
+				side = absf(x - z) / 64.0
+				along = float(x + z) / 128.0
+			var value: float = clampf(0.2 + side * 0.6 + along * 0.15, 0.0, 1.0)
 			image.set_pixel(x, z, Color(value, value, value))
 	var density: WorldDensity = DensitySampler.create_open_terrain_world_density(
-		1, 0.01, 10.0, 1, 2.0, 0.5, Vector3.ZERO, HALF, 0.5, false, image, 0.0, true
+		1, 0.01, amplitude, 1, 2.0, 0.5, Vector3.ZERO, HALF, 0.5, false, image, 0.0, true
 	)
 	density.set_climate_shift(0.0, wetness_shift)
 	return density
@@ -69,8 +75,52 @@ func test_a_wet_valley_drains_into_a_river_down_its_floor() -> void:
 	var cut: float = density.sample_open_terrain_height(deepest_x, -90.0)
 	assert_lt(cut, uncut - 0.5, "the ground is cut under the river")
 	assert_lt(cut + water_depth, uncut, "the water lies in the channel, under its banks")
+	# On 1 m voxels every channel, even in a valley as flat as the garden, is cut well over a
+	# voxel deep and three wide and holds about a voxel of water, so its water sits in a ditch
+	# the ground shows and runs unbroken down the valley (it stood in slabs on flat grass, and in
+	# pieces where it was too thin to fill a cell or missed whole columns).
+	var straight: RiverMap = RiverMap.build(_valley(1.0, 1.0), 1.0, 1.0)
+	var broken: Array = _channel_breaks(
+		straight, Vector2(0, -110), Vector2(0, 1), Vector2(1, 0), 80
+	)
+	assert_eq(
+		broken.size(),
+		0,
+		"too small or broken at (step, cut, water, width): %s" % [broken.slice(0, 4)]
+	)
+	# And where the valley runs across the grid's lines, corner to corner.
+	var slanted: RiverMap = RiverMap.build(_valley(1.0, 1.0, true), 1.0, 1.0)
+	var along := Vector2(1, 1).normalized()
+	var across := Vector2(1, -1).normalized()
+	broken = _channel_breaks(slanted, Vector2(-80, -80), along, across, 70)
+	assert_eq(broken.size(), 0, "slanted, too small or broken at: %s" % [broken.slice(0, 4)])
 	assert_eq(RiverMap.build(_valley(-1.0), 1.0).get_river_count(), 0, "no rain, no rivers")
 	assert_eq(RiverMap.build(_valley(1.0), 0.0).get_river_count(), 0, "none at nothing")
+
+
+## Walks a metre at a time from `start` along a valley's floor and, at each step, across it 16 m
+## either side: every step where the channel is under 1.5 voxels (1 m each) deep, its water under
+## about a voxel (0.9 m) or under three columns wide, as (step, deepest cut, deepest water,
+## columns wet).
+func _channel_breaks(
+	rivers: RiverMap, start: Vector2, along: Vector2, across: Vector2, steps: int
+) -> Array:
+	var broken: Array = []
+	for step: int in steps:
+		var middle: Vector2 = start + along * float(step)
+		var widest: int = 0
+		var deepest_water: float = 0.0
+		var deepest_cut: float = 0.0
+		for offset: int in range(-16, 17):
+			var point: Vector2 = middle + across * float(offset)
+			var water: float = rivers.water_depth_at(point.x, point.y)
+			deepest_water = maxf(deepest_water, water)
+			deepest_cut = maxf(deepest_cut, rivers.carve_at(point.x, point.y))
+			if water > 0.0:
+				widest += 1
+		if deepest_cut < 1.5 or deepest_water < 0.9 or widest < 3:
+			broken.append(Vector4(step, deepest_cut, deepest_water, widest))
+	return broken
 
 
 func test_a_seed_rolls_its_landform_and_a_basin_sinks_its_middle() -> void:
