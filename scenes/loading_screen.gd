@@ -264,7 +264,10 @@ func _resolve_pending_scene_path() -> String:
 ## Every match gets fresh ground: one new noise seed for the map's terrain (the terrarium's
 ## garden derives its own seed from it). Set before the scene enters the tree, so the terrain's
 ## single rebuild on ready already uses it. Rooms keep their seed so the furniture stays put.
-## A persistent mode's saved world (WorldSave) comes back on the ground it was dug in.
+## A persistent mode's saved world (WorldSave) comes back on the ground it was dug in. Then the
+## engine's shared random numbers are seeded from it too, so everything else drawn as the match
+## loads (the garden's and the crawlspace's furniture, the spawn points, the colony's landings,
+## the birds) comes from the same seed: one seed, one world.
 func _randomize_terrain_seeds(game_root: Node) -> void:
 	var persistent: bool = bool(ModeCatalog.mode(pending_mode_id).get("persistent", false))
 	if pending_terrain_seed == 0 and persistent:
@@ -275,9 +278,18 @@ func _randomize_terrain_seeds(game_root: Node) -> void:
 		last_terrain_seed = pending_terrain_seed
 		pending_terrain_seed = 0
 	else:
-		last_terrain_seed = randi() % 1000000
+		last_terrain_seed = _fresh_seed()
+	seed(last_terrain_seed)
 	for terrain: Node in game_root.find_children("*", "ChunkedTerrainWorld", true, false):
 		terrain.set("noise_seed", last_terrain_seed)
 	for room: Node in game_root.find_children("*", "TerrariumRoom", true, false):
 		room.set("terrarium_noise_seed", last_terrain_seed)
 	print("[LoadingScreen] Terrain seed %d" % last_terrain_seed)
+
+
+## A new seed from a generator of its own: the shared one was seeded from the last match's world,
+## so a seed drawn from it would follow from the last one.
+static func _fresh_seed() -> int:
+	var roller := RandomNumberGenerator.new()
+	roller.randomize()
+	return roller.randi() % 1000000
