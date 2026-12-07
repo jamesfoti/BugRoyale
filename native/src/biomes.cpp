@@ -119,7 +119,20 @@ int pick(double world_x, double world_z, int seed_value, double patch_size, cons
 	return draw(patch_at(world_x, world_z, seed_value, patch_size, warp).bits, weights);
 }
 
-Patch patch_at(double p_world_x, double p_world_z, int p_seed, double p_patch_size, const TNoise *p_warp) {
+namespace {
+
+const int CANDIDATES = 9;
+
+// The middles of the patches round a column (its cell's and the eight round it), the column
+// moved by the warp, and which candidate is nearest it.
+struct PatchCandidates {
+	Patch patches[CANDIDATES];
+	Vector2 point;
+	int nearest = 0;
+};
+
+void gather(double p_world_x, double p_world_z, int p_seed, double p_patch_size, const TNoise *p_warp,
+		PatchCandidates &r_candidates) {
 	double size = tmath::maxd(p_patch_size, 1.0);
 	double x = p_world_x;
 	double z = p_world_z;
@@ -128,31 +141,67 @@ Patch patch_at(double p_world_x, double p_world_z, int p_seed, double p_patch_si
 		x += p_warp->get_2d(p_world_x, p_world_z) * reach;
 		z += p_warp->get_2d(p_world_x + 1000.0, p_world_z - 1000.0) * reach;
 	}
+	r_candidates.point = Vector2((real_t)x, (real_t)z);
 	int cell_x = tmath::floori(x / size);
 	int cell_z = tmath::floori(z / size);
 	double nearest = tmath::INF_D;
-	int64_t nearest_bits = 0;
-	Vector2 nearest_centre;
+	int slot = 0;
 	for (int dz = -1; dz < 2; dz++) {
 		for (int dx = -1; dx < 2; dx++) {
 			int cx = cell_x + dx;
 			int cz = cell_z + dz;
 			int64_t bits = thash::of(cx, cz, p_seed) & 0x7FFFFFFF;
-			Vector2 centre = Vector2(
+			Patch &patch = r_candidates.patches[slot];
+			patch.bits = bits;
+			patch.middle = Vector2(
 					(real_t)(((double)cx + 0.2 + 0.6 * (double)(bits & 0xFF) / 255.0) * size),
 					(real_t)(((double)cz + 0.2 + 0.6 * (double)((bits >> 8) & 0xFF) / 255.0) * size));
-			double distance = centre.distance_squared_to(Vector2((real_t)x, (real_t)z));
+			double distance = patch.middle.distance_squared_to(r_candidates.point);
 			if (distance < nearest) {
 				nearest = distance;
-				nearest_bits = bits;
-				nearest_centre = centre;
+				r_candidates.nearest = slot;
 			}
+			slot++;
 		}
 	}
-	Patch patch;
-	patch.middle = nearest_centre;
-	patch.bits = nearest_bits;
-	return patch;
+}
+
+} // namespace
+
+Patch patch_at(double p_world_x, double p_world_z, int p_seed, double p_patch_size, const TNoise *p_warp) {
+	PatchCandidates candidates;
+	gather(p_world_x, p_world_z, p_seed, p_patch_size, p_warp, candidates);
+	return candidates.patches[candidates.nearest];
+}
+
+PatchBorders borders_at(double p_world_x, double p_world_z, int p_seed, double p_patch_size, const TNoise *p_warp,
+		double p_reach) {
+	PatchCandidates candidates;
+	gather(p_world_x, p_world_z, p_seed, p_patch_size, p_warp, candidates);
+	PatchBorders borders;
+	const Patch &nearest = candidates.patches[candidates.nearest];
+	borders.patches[0] = nearest;
+	borders.distances[0] = 0.0;
+	borders.count = 1;
+	double to_nearest = (double)nearest.middle.distance_squared_to(candidates.point);
+	for (int slot = 0; slot < CANDIDATES; slot++) {
+		if (slot == candidates.nearest) {
+			continue;
+		}
+		const Patch &other = candidates.patches[slot];
+		double apart = (double)nearest.middle.distance_to(other.middle);
+		if (apart <= 0.0) {
+			continue;
+		}
+		// The border between two patches is the line halfway between their middles.
+		double distance = ((double)other.middle.distance_squared_to(candidates.point) - to_nearest) / (2.0 * apart);
+		if (distance < p_reach) {
+			borders.patches[borders.count] = other;
+			borders.distances[borders.count] = distance;
+			borders.count++;
+		}
+	}
+	return borders;
 }
 
 double draw_share(int64_t p_bits) {

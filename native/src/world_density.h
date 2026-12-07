@@ -148,6 +148,9 @@ public:
 	Color natural_tint(const Vector3 &world_position, double density_value);
 	int ore_at(const Vector3 &world_position, double depth) const;
 	const BiomeData &land_biome_of(double world_x, double world_z) const;
+	// The land kind's tint at a column, fading into the next kind's over `BORDER_BLEND` metres
+	// either side of the border between them.
+	Color land_tint_at(double p_world_x, double p_world_z) const;
 	// The climate at a column, (warmth, wetness) each from 0 to 1: two slow noises a few
 	// patches across, pushed by the map's shifts. A land kind with a climate holds a patch whose
 	// middle's climate is in its ranges.
@@ -177,8 +180,10 @@ public:
 	static constexpr double EROSION_STEP = 0.02;
 	// Brings the noise's slope (about 2 at its steepest) to about 1, as the eroded noise wants.
 	static constexpr double EROSION_SLOPE = 0.45;
-	// How far a land kind's border wanders from its smooth line, and how wide it blends.
-	static constexpr double BORDER_JITTER = 6.0;
+	// How far a land kind's border wanders from its smooth line (over bends `BORDER_BEND` metres
+	// long and finer), and how far either side of it the two kinds' tints fade into each other.
+	static constexpr double BORDER_JITTER = 10.0;
+	static constexpr double BORDER_BEND = 45.0;
 	static constexpr double BORDER_BLEND = 10.0;
 	double sample_open_terrain_height(double world_x, double world_z) const;
 	// The height noise at a point, worn by `surface_erosion`.
@@ -316,8 +321,10 @@ private:
 	TNoise pond_noise;
 	TNoise border_noise_x;
 	TNoise border_noise_z;
-	TNoise blend_noise_x;
-	TNoise blend_noise_z;
+	// The land kind a patch draws (by climate or by weight).
+	const BiomeData &land_kind_of(const patches::Patch &p_patch) const;
+	// A column moved by the border noises, as land kinds are looked up.
+	Vector2 border_point(double p_world_x, double p_world_z) const;
 	// The heightmap as one height sample per pixel, read without the Image on worker threads.
 	std::vector<double> heightmap;
 	Vector2i heightmap_size;

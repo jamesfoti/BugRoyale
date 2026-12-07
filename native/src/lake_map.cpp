@@ -221,13 +221,20 @@ double LakeMap::level_at(double p_world_x, double p_world_z) const {
 	if (width <= 0 || lake_count == 0) {
 		return -tmath::INF_D;
 	}
-	int x = tmath::floori((p_world_x - origin_x) / CELL);
-	int z = tmath::floori((p_world_z - origin_z) / CELL);
-	if (x < 0 || z < 0 || x >= width || z >= depth) {
-		return -tmath::INF_D;
+	// The highest lake among the four grid points round the column: the grid is coarser than the
+	// voxels, so a column down a cliff under a rim point would stand dry beside the water.
+	int low_x = tmath::floori((p_world_x - origin_x) / CELL - 0.5);
+	int low_z = tmath::floori((p_world_z - origin_z) / CELL - 0.5);
+	double best = -tmath::INF_D;
+	for (int z = MAX(low_z, 0); z <= MIN(low_z + 1, depth - 1); z++) {
+		for (int x = MAX(low_x, 0); x <= MIN(low_x + 1, width - 1); x++) {
+			float level = levels[x + z * width];
+			if (!Math::is_inf(level)) {
+				best = tmath::maxd(best, (double)level);
+			}
+		}
 	}
-	float level = levels[x + z * width];
-	return Math::is_inf(level) ? -tmath::INF_D : (double)level;
+	return best;
 }
 
 String LakeMap::summary() const {

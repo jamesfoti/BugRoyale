@@ -37,6 +37,41 @@ func test_a_bowl_in_a_wet_climate_holds_a_lake_just_under_its_rim() -> void:
 	assert_gt(lakes.get_area(), 2000.0, "a wide lake")
 
 
+## The lake's grid is coarser than the voxels: a column between its points, lower than the water
+## a metre off, still gets the lake (it stood dry under a wall of still water at a lake's edge).
+func test_no_column_stands_dry_under_the_water_beside_it() -> void:
+	# A round pit with sheer sides in flat ground (as a mesa's terraces cut it): the grid's
+	# points on the flat are the rim, not the hollow, though columns down the cliff under them
+	# are under the water.
+	# 97 pixels over the map, so its cliff falls inside the lake grid's 2 m cells, not on their
+	# edges.
+	var image := Image.create(97, 97, false, Image.FORMAT_RGB8)
+	for z: int in 97:
+		for x: int in 97:
+			var value: float = 0.0 if Vector2(x - 48, z - 48).length() < 28.9 else 1.0
+			image.set_pixel(x, z, Color(value, value, value))
+	var density: WorldDensity = DensitySampler.create_open_terrain_world_density(
+		1, 0.01, AMPLITUDE, 1, 2.0, 0.5, Vector3.ZERO, HALF, 0.5, false, image, 0.0, true
+	)
+	density.set_climate_shift(0.0, 1.0)
+	var lakes: LakeMap = LakeMap.build(density, 1.0)
+	assert_eq(lakes.get_lake_count(), 1, "the pit holds a lake")
+	var dry: Array = []
+	for step_z: int in range(-126, 127, 6):
+		for step_x: int in range(-126, 127):
+			var x: float = step_x * 0.5
+			var z: float = step_z * 0.5
+			var ground: float = density.sample_open_terrain_height(x, z)
+			if lakes.level_at(x, z) > ground:
+				continue
+			for offset: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+				var beside: float = lakes.level_at(x + offset.x, z + offset.y)
+				if beside > ground + 0.05:
+					dry.append(Vector3(x, ground, z))
+					break
+	assert_eq(dry.size(), 0, "dry columns under the water beside them: %s" % [dry.slice(0, 5)])
+
+
 func test_half_the_amount_fills_half_way_and_none_or_a_dry_climate_none() -> void:
 	var half: LakeMap = LakeMap.build(_bowl(1.0), 0.5)
 	assert_almost_eq(half.level_at(0.0, 0.0), -5.0, 1.0, "half way up from the floor")

@@ -81,8 +81,19 @@ struct Patch {
 	int64_t bits = 0;
 };
 
+// The patch a column falls in (first, at distance 0) and each other patch whose border with it
+// lies within a reach of the column, with how far off that border is (after the warp, in metres).
+struct PatchBorders {
+	static const int MOST = 9;
+	Patch patches[MOST];
+	double distances[MOST];
+	int count = 0;
+};
+
 TNoise make_warp(int seed_value, double patch_size);
 Patch patch_at(double p_world_x, double p_world_z, int p_seed, double p_patch_size, const TNoise *p_warp);
+PatchBorders borders_at(double p_world_x, double p_world_z, int p_seed, double p_patch_size, const TNoise *p_warp,
+		double p_reach);
 // The share of the way through the weights a patch's hash draws, from 0 up to 1.
 double draw_share(int64_t p_bits);
 // The index into weights a patch's hash draws, or -1 when every weight is 0.

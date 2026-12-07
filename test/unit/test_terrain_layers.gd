@@ -11,6 +11,8 @@ extends GutTest
 const SEED: int = 7
 const AMPLITUDE: float = 20.0
 const HALF := Vector3(256.0, 48.0, 256.0)
+const GRASSLAND: String = "res://biomes/land_grassland.tres"
+const TUNDRA: String = "res://biomes/land_tundra.tres"
 
 
 func _surface(solid: bool = false) -> WorldDensity:
@@ -119,10 +121,10 @@ func test_the_biome_lists_and_their_weights_say_what_lies_where() -> void:
 			"a deep kind holds nowhere near the surface"
 		)
 	assert_true(forced.land_summary().contains("wetland 100%"), "the rebuild line says so")
-	var meadow: Biome = _anywhere(load("res://biomes/land_grassland.tres"))
+	var meadow: Biome = _anywhere(load(GRASSLAND))
 	var even_marsh: Biome = marsh.duplicate()
 	even_marsh.weight = meadow.weight
-	var never: Biome = _anywhere(load("res://biomes/land_tundra.tres"))
+	var never: Biome = _anywhere(load(TUNDRA))
 	never.weight = 0.0
 	world.land_biomes = [meadow, even_marsh, never]
 	world.land_patch_size = 100.0
@@ -142,6 +144,70 @@ func test_the_biome_lists_and_their_weights_say_what_lies_where() -> void:
 	assert_eq(Biome.tint_of({}), TerrainMaterials.NATURAL_VERTEX_COLOR, "no kind, no tint")
 	assert_eq(Biome.data_of(null).size(), 0, "no list is no kinds")
 	assert_eq(Biome.data_of([null, meadow]).size(), 1, "an empty slot is skipped")
+
+
+## Two land kinds' tints fade into each other across their border instead of stepping: walking
+## across the map half a metre at a time, the tint never jumps more than a fraction of the gap
+## between the kinds, and well inside a patch it is that kind's own.
+func test_land_tints_fade_across_a_border() -> void:
+	var world: OpenTerrain = OpenTerrain.new()
+	world.rebuild_on_ready = false
+	add_child_autofree(world)
+	var grass: Biome = _anywhere(load(GRASSLAND))
+	var snow: Biome = _anywhere(load(TUNDRA))
+	snow.weight = grass.weight
+	world.land_biomes = [grass, snow]
+	world.land_patch_size = 100.0
+	var density: WorldDensity = world._build_world_density(world._make_settings_snapshot())
+	var tints: Dictionary = {
+		"grassland": Biome.tint_of(grass.to_data()), "tundra": Biome.tint_of(snow.to_data())
+	}
+	var gap: float = _tint_step(tints["grassland"], tints["tundra"])
+	assert_gt(gap, 0.2, "the two kinds differ")
+	var borders: int = 0
+	var biggest: float = 0.0
+	var pure: int = 0
+	for line: int in 4:
+		var z: float = line * 130.0 - 200.0
+		var last: Color = density.land_tint_at(-400.0, z)
+		var last_kind: String = density.land_biome(-400.0, z)["name"]
+		for step: int in range(1, 1600):
+			var x: float = -400.0 + step * 0.5
+			var tint: Color = density.land_tint_at(x, z)
+			var kind: String = density.land_biome(x, z)["name"]
+			biggest = maxf(biggest, _tint_step(last, tint))
+			if kind != last_kind:
+				borders += 1
+			if _tint_step(tint, tints[kind]) < 0.001:
+				pure += 1
+			last = tint
+			last_kind = kind
+	assert_gt(borders, 3, "the walk crosses borders")
+	assert_lt(biggest, gap * 0.3, "no step at a border (the whole gap is %.2f)" % gap)
+	assert_gt(pure, 1600, "most of the ground is its own kind's tint")
+	# A footing of the map's own ground (as under a garden bed) wears the ground's tint where it
+	# shows over the surface; a solid with a tint of its own keeps it.
+	# On tundra: grassland's tint is the plain lawn's own.
+	var spot := Vector2(37.0, -21.0)
+	while density.land_biome(spot.x, spot.y)["name"] != "tundra":
+		spot.x += 7.0
+	var ground: float = density.sample_open_terrain_height(spot.x, spot.y)
+	var footing: Dictionary = world.footing(Vector3(spot.x, 0.0, spot.y), 4.0, 6.0, ground + 2.0)
+	var top := Vector3(spot.x, ground + 1.9, spot.y)
+	density.solids = [footing]
+	assert_eq(
+		density.natural_tint(top, -0.1),
+		density.land_tint_at(spot.x, spot.y),
+		"a footing wears the ground's tint"
+	)
+	var painted: Dictionary = footing.duplicate()
+	painted["tint"] = Color.RED
+	density.solids = [painted]
+	assert_eq(density.natural_tint(top, -0.1), Color.RED, "a tinted solid keeps its own")
+
+
+func _tint_step(from: Color, to: Color) -> float:
+	return maxf(absf(from.r - to.r), maxf(absf(from.g - to.g), absf(from.b - to.b)))
 
 
 ## A copy of a kind with no climate (it fits anywhere), so it draws by weight alone.

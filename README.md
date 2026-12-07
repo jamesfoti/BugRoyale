@@ -28,7 +28,8 @@ Play
   too, dug and built on like the lawn. Whatever stands on the dirt (the crawlspace's piers
   and furnace, the garden's beds) has a footing of solid ground from bedrock up, so it
   stands firm whether the underside is solid with caves or, with the terrain's **Solid
-  Underside** off, a sponge of 3D noise.
+  Underside** off, a sponge of 3D noise. Where a footing shows over the dirt it wears the
+  ground's own tint, the land kind's there.
 - **Three modes on the menu.** Burrow (survival as the colony's soldier: you carry the
   queen's egg, a crowned egg on your back, and set it down on level ground wherever you
   choose; bring it six
@@ -241,7 +242,7 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_cave_systems.gd` | The carved cave systems: a seed always rolls the same ones and as many as the map's area says, every mouth sits on the surface inside the bounds and opens the ground, the passages go down and are air along their centre lines, a prepared region sees only the segments in reach, and far from every passage there is nothing |
 | `test_cave_water.gd` | The aquifers: a column's level is steady and in range or dry, about the rolled share of the map is wet, a wall of rock stands on the border between two cells of different levels and nowhere with the water off, and a chunk's water sheet lies at its columns' levels in cave air only |
 | `test_terrain_liquids.gd` | The liquids on chunks seeded by hand: liquid falls to the floor and spreads level without losing volume, a wall holds a pool until a door is dug in it and the sides even out, a cell filled in pushes its liquid up, `liquid_at` gives the depth and the liquid, liquid waits at a chunk not built yet and runs in once it is, a dry chunk far from liquid is not kept, and the mesh is coloured by liquid |
-| `test_lakes.gd` | The lakes: a bowl in a wet climate holds one lake just under its rim, half full at half the amount, none in a dry climate or at nothing, and a chunk's seed fills the open cells under the lake's level and leaves those over it dry |
+| `test_lakes.gd` | The lakes: a bowl in a wet climate holds one lake just under its rim, half full at half the amount, none in a dry climate or at nothing, a chunk's seed fills the open cells under the lake's level and leaves those over it dry, and no column down a pit's cliff stands dry under the water beside it |
 | `test_liquid_gameplay.gd` | The liquids in play on a small wet map: a `LiquidSource` pours its volume into the lake, `LiquidHazards` hurts in sewage and not in water, a head under the lake runs out of breath, and `MapInfo` counts a point under it as under water |
 | `test_natural_terrain.gd` | The ground's natural shapes: a wet sloping valley drains into one river down its floor, cut into the ground and filled part way, none dry or at nothing; a seed rolls the same landform each time and every one turns up over the seeds, a basin sinks its middle by its depth and leaves the ground beyond it; erosion changes the surface and keeps it in range; caves keep to districts with solid rock between, the rock layers tilt, canyons add air under the tunnels, rooms open only beside a passage, shafts wander, and the underground is mostly rock |
 | `test_loose_rock.gd` | The loose rock pass on a chunk's field: a lone solid sample with air all round it is cleared and a lump over the limit kept, a lump on a chunk seam is judged the same from both sides, rock built with the brush stays while rock a dig thinned goes, a row of cave chunks loses only rock and agrees on every shared face, and the limit travels in the settings |
@@ -440,8 +441,9 @@ wide as its catchment grows, cut about a third as deep with banks sloping out, d
 taller map, and filled 0.6 full with still water that runs once disturbed. The grid is read
 through a slow warp, so a channel meanders up to 8 m off the grid's lines. The rivers cut
 the ground before the lakes are found, so a lake's outflow notches its rim; the crawlspace
-has none. Land kinds no longer meet on a smooth line: the border wanders 6 m off it, and the
-ground's tint blends with the kind a few metres off, so neighbouring kinds mix at their edge.
+has none. Land kinds no longer meet on a smooth line: the border wanders up to 10 m off it in
+bends about 45 m long and finer, and the two kinds' tints fade into each other over 10 m either
+side of it (half and half on the border itself, and each kind counts where three meet).
 
 Over that, a seed layers more, each layer a group on the `TerrainWorld` node with a
 switch, a chance and ranges, and each named in the rebuild line:
@@ -604,7 +606,8 @@ by the climate's wetness at its deepest point (none under 0.35, brimming from 0.
 under the rim it found so a notch between its points does not let it out. The terrain's
 **Lakes** amount (Biomes group, 0 to 1) scales every hollow's share; the crawlspace sets it to
 0. A hollow holds no lake under 300 m² or 0.75 m deep. A chunk's seed fills the open cells of a
-lake's columns from its level down to the ground.
+lake's columns from its level down to the ground; a column takes the highest lake of the four
+grid points round it, so one down a cliff under a rim point is not left dry beside the water.
 The map's own water, lakes and aquifers alike, stays as it was made until something disturbs
 it, as a Minecraft lake does: a dig beside a lake lets it run into the hole, and a lake whose
 rim the dig breaks drains down to the gap. The rebuild line counts the lakes and their area.

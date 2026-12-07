@@ -228,8 +228,6 @@ Ref<WorldDensity> WorldDensity::clone_for_build() const {
 	clone->pond_noise = pond_noise;
 	clone->border_noise_x = border_noise_x;
 	clone->border_noise_z = border_noise_z;
-	clone->blend_noise_x = blend_noise_x;
-	clone->blend_noise_z = blend_noise_z;
 	clone->surface_power = surface_power;
 	clone->region_strength = region_strength;
 	clone->region_lowland = region_lowland;
@@ -351,7 +349,9 @@ static Color tint_of(const BiomeData &kind) {
 Color WorldDensity::natural_tint(const Vector3 &world_position, double density_value) {
 	if (!region_solids.empty()) {
 		const SolidShape *solid = solid_shape_at(world_position);
-		if (solid != nullptr) {
+		// A footing of the map's own ground with no tint of its own wears the ground's (it
+		// showed the plain lawn's green in a strip beside each garden bed on any other kind).
+		if (solid != nullptr && (solid->has_tint || !solid->ground)) {
 			return solid->has_tint ? solid->tint : mat::natural_vertex_color();
 		}
 	}
@@ -369,14 +369,7 @@ Color WorldDensity::natural_tint(const Vector3 &world_position, double density_v
 				return tint_of(caves->biome_of(world_position, depth));
 			}
 		} else {
-			// Mixed with the kind a few metres off, so neighbouring kinds blend at their border.
-			Color here = tint_of(land_biome_of(world_position.x, world_position.z));
-			if (!blend_noise_x.valid) {
-				return here;
-			}
-			double off_x = (double)world_position.x + blend_noise_x.get_2d(world_position.x, world_position.z) * BORDER_BLEND;
-			double off_z = (double)world_position.z + blend_noise_z.get_2d(world_position.x, world_position.z) * BORDER_BLEND;
-			return here.lerp(tint_of(land_biome_of(off_x, off_z)), 0.5);
+			return land_tint_at(world_position.x, world_position.z);
 		}
 	}
 	return mat::natural_vertex_color();
@@ -428,10 +421,8 @@ void WorldDensity::refresh_land_warp() {
 	double frequency = 1.0 / (land_patch_size * CLIMATE_PATCHES);
 	warmth_noise = TNoise::make(land_seed + 71, TNoise::SIMPLEX, frequency, 0);
 	wetness_noise = TNoise::make(land_seed + 72, TNoise::SIMPLEX, frequency, 0);
-	border_noise_x = TNoise::make(land_seed + 73, TNoise::SIMPLEX, 1.0 / 14.0, 2);
-	border_noise_z = TNoise::make(land_seed + 74, TNoise::SIMPLEX, 1.0 / 14.0, 2);
-	blend_noise_x = TNoise::make(land_seed + 75, TNoise::SIMPLEX, 1.0 / 5.0, 1);
-	blend_noise_z = TNoise::make(land_seed + 76, TNoise::SIMPLEX, 1.0 / 5.0, 1);
+	border_noise_x = TNoise::make(land_seed + 73, TNoise::SIMPLEX, 1.0 / BORDER_BEND, 3);
+	border_noise_z = TNoise::make(land_seed + 74, TNoise::SIMPLEX, 1.0 / BORDER_BEND, 3);
 }
 
 Vector2 WorldDensity::climate_at(double p_world_x, double p_world_z) const {
@@ -445,26 +436,60 @@ void WorldDensity::set_climate_shift(double p_warmth_shift, double p_wetness_shi
 	wetness_shift = p_wetness_shift;
 }
 
+Vector2 WorldDensity::border_point(double p_world_x, double p_world_z) const {
+	// The border wanders off the patches' smooth line, as real ground's does.
+	if (!border_noise_x.valid) {
+		return Vector2((real_t)p_world_x, (real_t)p_world_z);
+	}
+	return Vector2((real_t)(p_world_x + border_noise_x.get_2d(p_world_x, p_world_z) * BORDER_JITTER),
+			(real_t)(p_world_z + border_noise_z.get_2d(p_world_x, p_world_z) * BORDER_JITTER));
+}
+
 const BiomeData &WorldDensity::land_biome_of(double p_world_x, double p_world_z) const {
 	static const BiomeData empty;
 	if (land_biomes.is_empty()) {
 		return empty;
 	}
-	// The border wanders a few metres off the patches' smooth line, as real ground's does.
-	double world_x = p_world_x;
-	double world_z = p_world_z;
-	if (border_noise_x.valid) {
-		world_x += border_noise_x.get_2d(p_world_x, p_world_z) * BORDER_JITTER;
-		world_z += border_noise_z.get_2d(p_world_x, p_world_z) * BORDER_JITTER;
+	Vector2 point = border_point(p_world_x, p_world_z);
+	return land_kind_of(patches::patch_at(point.x, point.y, land_seed, land_patch_size, &land_warp));
+}
+
+Color WorldDensity::land_tint_at(double p_world_x, double p_world_z) const {
+	if (land_biomes.is_empty()) {
+		return mat::natural_vertex_color();
+	}
+	Vector2 point = border_point(p_world_x, p_world_z);
+	patches::PatchBorders borders =
+			patches::borders_at(point.x, point.y, land_seed, land_patch_size, &land_warp, BORDER_BLEND);
+	const BiomeData &here = land_kind_of(borders.patches[0]);
+	if (borders.count == 1) {
+		return tint_of(here);
+	}
+	// Each patch near counts for less the farther off its border is, its own patch for one: on a
+	// border the two count the same, so both sides meet on the same colour, and where three
+	// meet each counts.
+	Color total = tint_of(here);
+	double weight_total = 1.0;
+	for (int index = 1; index < borders.count; index++) {
+		double weight = 1.0 - tmath::smoothstep(0.0, BORDER_BLEND, borders.distances[index]);
+		total += tint_of(land_kind_of(borders.patches[index])) * (float)weight;
+		weight_total += weight;
+	}
+	return total / (float)weight_total;
+}
+
+const BiomeData &WorldDensity::land_kind_of(const patches::Patch &p_patch) const {
+	static const BiomeData empty;
+	if (land_biomes.is_empty()) {
+		return empty;
 	}
 	if (!land_biomes.by_climate) {
-		int pick = patches::pick(world_x, world_z, land_seed, land_patch_size, &land_warp, land_biomes.weights);
+		int pick = patches::draw(p_patch.bits, land_biomes.weights);
 		return pick < 0 ? empty : land_biomes.kinds[pick];
 	}
 	// By climate: the patch draws by weight among the kinds whose ranges hold the climate at its
 	// middle, or takes the kind whose ranges come nearest when none does.
-	patches::Patch patch = patches::patch_at(world_x, world_z, land_seed, land_patch_size, &land_warp);
-	Vector2 climate = climate_at((double)patch.middle.x, (double)patch.middle.y);
+	Vector2 climate = climate_at((double)p_patch.middle.x, (double)p_patch.middle.y);
 	double total = 0.0;
 	int nearest = -1;
 	double nearest_distance = tmath::INF_D;
@@ -486,7 +511,7 @@ const BiomeData &WorldDensity::land_biome_of(double p_world_x, double p_world_z)
 	if (total <= 0.0) {
 		return nearest < 0 ? empty : land_biomes.kinds[nearest];
 	}
-	double left = total * patches::draw_share(patch.bits);
+	double left = total * patches::draw_share(p_patch.bits);
 	int last_fit = nearest;
 	for (int index = 0; index < (int)land_biomes.kinds.size(); index++) {
 		double weight = (double)land_biomes.weights[index];
@@ -1203,6 +1228,7 @@ void WorldDensity::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("natural_tint", "world_position", "density_value"), &WorldDensity::natural_tint);
 	ClassDB::bind_method(D_METHOD("ore_at", "world_position", "depth"), &WorldDensity::ore_at);
 	ClassDB::bind_method(D_METHOD("land_biome", "world_x", "world_z"), &WorldDensity::land_biome);
+	ClassDB::bind_method(D_METHOD("land_tint_at", "world_x", "world_z"), &WorldDensity::land_tint_at);
 	ClassDB::bind_method(D_METHOD("land_summary"), &WorldDensity::land_summary);
 	ClassDB::bind_method(D_METHOD("climate_at", "world_x", "world_z"), &WorldDensity::climate_at);
 	ClassDB::bind_method(D_METHOD("surface_noise", "world_x", "world_z"), &WorldDensity::surface_noise);
