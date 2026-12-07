@@ -51,6 +51,20 @@ const SAMPLE_STATES: Dictionary = {
 		"workers_alive": 3,
 		"brood": {"food": 4, "eggs": 1, "laid_today": 1, "room_m3": 50.0},
 		"carried": {1: 2},
+		"farm":
+		{
+			"plants":
+			[
+				{
+					"kind": 0,
+					"at": Vector3(10, 0, 4),
+					"growth": 0.5,
+					"dawns": 0,
+					"store": 0,
+				}
+			],
+			"seeds": [{"kind": 3, "at": Vector3(-6, 0, 2)}],
+		},
 	},
 }
 

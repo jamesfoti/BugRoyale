@@ -135,6 +135,9 @@ var cycle: DayCycle
 var director: HordeDirector
 var stock: MaterialStock = MaterialStock.new()
 var brood: ColonyBrood = ColonyBrood.new()
+## Seeds and the plants grown from them (BurrowFarm), and its state while it is not running.
+var farm: BurrowFarm
+var farm_state: Dictionary = {}
 ## The burrow's entrance (where the queen's egg was set down), once the colony is founded; INF
 ## before.
 var home: Vector3 = Vector3.INF
@@ -237,6 +240,13 @@ func _start_match() -> void:
 		for _index: int in brood.eggs:
 			_place_egg()
 		_scatter_food()
+	farm = BurrowFarm.new()
+	farm.name = "BurrowFarm"
+	farm.team = TEAM
+	farm.prey_group = PREY_GROUP
+	farm.drop_food = drop_food
+	add_child(farm)
+	farm.begin(self, cycle, farm_state)
 
 	director = HordeDirector.new()
 	director.name = "HordeDirector"
@@ -622,6 +632,11 @@ func _scatter_food() -> void:
 	for index: int in food_on_map - present:
 		var spot: Vector3 = map.ground_point_near(home, food_min_distance, forage_radius(), 0.4)
 		_place_food(spot, index)
+
+
+## A piece of food for the colony at a spot (a grown plant's morning drop).
+func drop_food(spot: Vector3) -> void:
+	_place_food(spot, randi())
 
 
 func _place_food(spot: Vector3, index: int) -> void:
@@ -1024,6 +1039,13 @@ func save_world() -> void:
 
 
 func _status_text() -> String:
+	var text: String = _colony_status_text()
+	if farm != null:
+		text += farm.status_hint(local_fighter)
+	return text
+
+
+func _colony_status_text() -> String:
 	var change: String = DayCycle.clock_text(DayCycle.seconds_to_change_at(time))
 	var night: bool = DayCycle.is_night_at(time)
 	if not founded:
@@ -1100,6 +1122,7 @@ func _snapshot_state() -> Dictionary:
 		"queen_carry": queen_carry,
 		"workers_alive": workers_alive,
 		"carried": carried.duplicate(),
+		"farm": farm.export_state() if farm != null else farm_state,
 	}
 
 
@@ -1129,5 +1152,6 @@ func _apply_state(state: Dictionary) -> void:
 		carried = {}
 		for fighter_id: Variant in state["carried"]:
 			carried[int(fighter_id)] = int(state["carried"][fighter_id])
+	farm_state = state.get("farm", farm_state)
 	if cycle != null:
 		cycle.set_time(time)

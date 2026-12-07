@@ -1122,6 +1122,12 @@ func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 			multimesh.set_instance_transform(index, transform)
 
 
+## The beds' footprints in world space ({"center": Vector3, "length", "width", "along_z"}), for
+## what lies about them (Burrow's wild seeds); empty until the garden is built.
+func bed_footprints() -> Array[Dictionary]:
+	return _footprints.duplicate()
+
+
 func _in_any_bed(spot: Vector3, grow: float) -> bool:
 	for footprint: Dictionary in _footprints:
 		var local: Vector3 = spot - footprint["center"]

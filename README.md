@@ -46,6 +46,17 @@ Play
   Skirmish 4v4, Colony 12v12 or Big Colony 24v24, bots filling every empty slot).
 - **Burrow saves as you go**, under `user://worlds`, and the world is there next time, with a
   Start over button on the map page to wipe it.
+- **Seeds to plant in Burrow.** Seeds about the size of a bug lie about the map (beside the
+  garden's beds, and about the colony): sunflower, bean, pumpkin, clover (not on dry land) and
+  cactus fruit (only there). Walk over one with nothing on your back to carry it, as you carry
+  the queen's egg, and press R to plant it in open ground: the terrain's own, under the sky,
+  level enough, dry and clear of other plants (the game says why not). It grows over a day to
+  three of the day cycle, and once grown: a sunflower is a 34 m stalk to climb for a lookout
+  and drops a seed and two food every morning; a bean is a vine to climb and drops three food
+  a morning and a seed every other; a pumpkin holds 18 food, hands out four a morning, then
+  leaves two seeds; a clover patch (7 m) hides any bug in it from the hornets; a cactus
+  pricks any enemy at its foot (10 a second) and spares the colony. Plants and seeds are
+  saved with the world (`modes/burrow_farm.gd`, `props/crops/`).
 - **What the ground is made of.** Under the topsoil the ground is stone with veins of sand,
   clay and gravel, and pockets of ore: 42 chemical elements, every one that is dug out of the
   Earth's crust as an ore or found native in it (no gases, nothing made only in a reactor).
@@ -250,6 +261,7 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_cave_systems.gd` | The carved cave systems: a seed always rolls the same ones and as many as the map's area says, every mouth sits on the surface inside the bounds and opens the ground, the passages go down and are air along their centre lines, a prepared region sees only the segments in reach, and far from every passage there is nothing |
 | `test_cave_water.gd` | The aquifers: a column's level is steady and in range or dry, about the rolled share of the map is wet, a wall of rock stands on the border between two cells of different levels and nowhere with the water off, and a chunk's water sheet lies at its columns' levels in cave air only |
 | `test_terrain_liquids.gd` | The liquids on chunks seeded by hand: liquid falls to the floor and spreads level without losing volume, a wall holds a pool until a door is dug in it and the sides even out, a cell filled in pushes its liquid up, `liquid_at` gives the depth and the liquid, liquid waits at a chunk not built yet and runs in once it is, a dry chunk far from liquid is not kept, and the mesh is coloured by liquid |
+| `test_crops.gd` | Seeds and plants in Burrow: every kind has its numbers, a seed and both looks; a plant grows over its days and its stalk with it; plants keep their spacing; wild seeds suit the land; grown clover hides a bug from the hornets while it is in it; a grown cactus pricks an enemy and spares the colony |
 | `test_lakes.gd` | The lakes: a bowl in a wet climate holds one lake just under its rim, half full at half the amount, none in a dry climate or at nothing, a chunk's seed fills the open cells under the lake's level and leaves those over it dry, no column down a pit's cliff stands dry under the water beside it, and caves made to open everywhere keep out of the top metres under the lake |
 | `test_liquid_gameplay.gd` | The liquids in play on a small wet map: a `LiquidSource` pours its volume into the lake, `LiquidHazards` hurts in sewage and not in water, a head under the lake runs out of breath, and `MapInfo` counts a point under it as under water |
 | `test_natural_terrain.gd` | The ground's natural shapes: a wet sloping valley drains into one river down its floor, cut into the ground and filled part way, none dry or at nothing; a seed rolls the same landform each time and every one turns up over the seeds, a basin sinks its middle by its depth and leaves the ground beyond it; erosion changes the surface and keeps it in range; caves keep to districts with solid rock between, the rock layers tilt, canyons add air under the tunnels, rooms open only beside a passage, shafts wander, and the underground is mostly rock |
