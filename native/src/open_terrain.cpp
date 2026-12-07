@@ -273,6 +273,9 @@ Ref<WorldDensity> OpenTerrain::_build_world_density(const Ref<TerrainSettings> &
 	if (settings->liquids_enabled && settings->open_terrain_lakes > 0.0) {
 		density->lakes = LakeMap::build(**density, settings->open_terrain_lakes);
 	}
+	if (settings->liquids_enabled) {
+		density->water_seal = WaterSeal::build(**density);
+	}
 	return density;
 }
 

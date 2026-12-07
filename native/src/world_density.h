@@ -9,6 +9,7 @@
 #include "common.h"
 #include "lake_map.h"
 #include "river_map.h"
+#include "water_seal.h"
 #include "terrain_edits.h"
 #include "termite_mounds.h"
 
@@ -104,6 +105,8 @@ public:
 	Ref<LakeMap> lakes;
 	// The rivers (`RiverMap`): their channels cut the surface, their water fills them.
 	Ref<RiverMap> rivers;
+	// Where the caves keep to solid rock near the surface for the lakes' and rivers' water.
+	Ref<WaterSeal> water_seal;
 	BiomeList land_biomes;
 	double land_patch_size = 400.0;
 	// Whether the map raises termite mounds (some land kind lists them, and the map lets it),
@@ -242,6 +245,8 @@ public:
 	Ref<LakeMap> get_lakes() const { return lakes; }
 	void set_rivers(const Ref<RiverMap> &value) { rivers = value; }
 	Ref<RiverMap> get_rivers() const { return rivers; }
+	void set_water_seal(const Ref<WaterSeal> &value) { water_seal = value; }
+	Ref<WaterSeal> get_water_seal() const { return water_seal; }
 	void set_terrain_edits(const Ref<TerrainEdits> &value) { terrain_edits = value; }
 	Ref<TerrainEdits> get_terrain_edits() const { return terrain_edits; }
 	void set_heightmap_image(const Ref<Image> &image);

@@ -245,6 +245,7 @@ Ref<WorldDensity> WorldDensity::clone_for_build() const {
 	}
 	clone->lakes = lakes;
 	clone->rivers = rivers;
+	clone->water_seal = water_seal;
 	clone->land_biomes = land_biomes;
 	clone->land_patch_size = land_patch_size;
 	clone->termite_mounds_enabled = termite_mounds_enabled;
@@ -1153,7 +1154,10 @@ double WorldDensity::evaluate_open_terrain_with_surface(const Vector3 &world_pos
 						(1.0 - std::abs(above_surface) / relief_band);
 			}
 		}
-		if (caves.is_valid()) {
+		// No cave opens under or beside the map's own water: it would stand dry beside it.
+		bool sealed = above_surface > -WaterSeal::DEPTH && water_seal.is_valid() &&
+				water_seal->sealed_at(world_pos.x, world_pos.z);
+		if (caves.is_valid() && !sealed) {
 			if (slope < 0.0 && above_surface > -(caves->tunnel_depth + caves->fade)) {
 				slope = surface_slope(world_pos.x, world_pos.z, surface_height);
 			}
@@ -1316,6 +1320,7 @@ void WorldDensity::_bind_methods() {
 	WD_PROP(OBJECT, caves)
 	WD_PROP(OBJECT, lakes)
 	WD_PROP(OBJECT, rivers)
+	WD_PROP(OBJECT, water_seal)
 	WD_PROP(FLOAT, surface_erosion)
 	WD_PROP(INT, landform)
 	WD_PROP(FLOAT, river_scale)

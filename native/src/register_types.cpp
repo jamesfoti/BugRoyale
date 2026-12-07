@@ -17,6 +17,7 @@
 #include "loose_rock.h"
 #include "open_terrain.h"
 #include "river_map.h"
+#include "water_seal.h"
 #include "signed_density_field.h"
 #include "terrain_chunk.h"
 #include "terrain_edits.h"
@@ -43,6 +44,7 @@ static void initialize_terrain_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(CaveWaterMesher);
 	GDREGISTER_CLASS(LakeMap);
 	GDREGISTER_CLASS(RiverMap);
+	GDREGISTER_CLASS(WaterSeal);
 	GDREGISTER_CLASS(LiquidSeed);
 	GDREGISTER_CLASS(TerrainLiquids);
 	GDREGISTER_CLASS(TerrainSettings);

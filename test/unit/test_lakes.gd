@@ -72,6 +72,48 @@ func test_no_column_stands_dry_under_the_water_beside_it() -> void:
 	assert_eq(dry.size(), 0, "dry columns under the water beside them: %s" % [dry.slice(0, 5)])
 
 
+## The caves keep out of the top few metres under and beside the map's own water (WaterSeal):
+## still water stood as a wall beside a cave's mouth opened by a river. Caves made to open at the
+## surface nearly everywhere find air under the lake without the seal and none with it, and still
+## open away from the water.
+func test_caves_keep_out_of_the_ground_under_and_beside_the_water() -> void:
+	var density: WorldDensity = _bowl(1.0)
+	density.lakes = LakeMap.build(density, 1.0)
+	var caves: CaveCarver = CaveCarver.from_seed(7, -30.0)
+	caves.sinkhole_threshold = -2.0
+	caves.zone_share = 1.0
+	density.caves = caves
+	var under_water: Array = []
+	var away: Array = []
+	for step_z: int in range(-12, 13):
+		for step_x: int in range(-12, 13):
+			var x: float = step_x * 2.5
+			var z: float = step_z * 2.5
+			if density.lakes.level_at(x, z) > -INF:
+				under_water.append(Vector2(x, z))
+			var far := Vector2(x * 0.25 + 52.0, z * 0.25 + 52.0)
+			if density.lakes.level_at(far.x, far.y) == -INF:
+				away.append(far)
+	assert_gt(_shallow_air(density, under_water), 0, "the caves would open under the lake")
+	density.water_seal = WaterSeal.build(density)
+	assert_gt(density.water_seal.get_sealed_cells(), 0, "the lake is sealed")
+	assert_eq(_shallow_air(density, under_water), 0, "no cave in the top metres under the lake")
+	assert_gt(_shallow_air(density, away), 0, "caves still open away from the water")
+	assert_true(density.water_seal.sealed_at(0.0, 0.0), "the lake's middle is sealed")
+	assert_false(density.water_seal.sealed_at(60.0, 60.0), "the dry corner is not")
+
+
+## How many points in the top 3.5 m under these columns are air.
+func _shallow_air(density: WorldDensity, columns: Array) -> int:
+	var air: int = 0
+	for column: Vector2 in columns:
+		var surface: float = density.sample_open_terrain_height(column.x, column.y)
+		for step: int in range(1, 8):
+			if density.evaluate(Vector3(column.x, surface - step * 0.5, column.y)) > 0.0:
+				air += 1
+	return air
+
+
 func test_half_the_amount_fills_half_way_and_none_or_a_dry_climate_none() -> void:
 	var half: LakeMap = LakeMap.build(_bowl(1.0), 0.5)
 	assert_almost_eq(half.level_at(0.0, 0.0), -5.0, 1.0, "half way up from the floor")
