@@ -166,6 +166,12 @@ func _find_spot(
 			continue
 		if ground.position.y < _water_y + water_margin:
 			continue
+		# A negative margin (rocks) may stand in the water; plants keep out of lakes and rivers.
+		if (
+			water_margin >= 0.0
+			and MapInfo.in_generated_water(_terrain, ground.position, water_margin)
+		):
+			continue
 		if ground.normal.y < min_up:
 			continue
 		if footprint > 0.0 and not _footprint_supported(ground.position, footprint):

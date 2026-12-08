@@ -1378,16 +1378,7 @@ func _dirt_height(point: Vector3) -> float:
 ## Whether ground at a point lies under a lake or a river. Nothing grows in the water for now:
 ## no grass in a lake, no tree in a river.
 func _in_water(ground: Vector3) -> bool:
-	if _terrain == null or not _terrain.has_method("_get_bake_density"):
-		return false
-	var density: WorldDensity = _terrain._get_bake_density()
-	if density == null:
-		return false
-	var lakes: LakeMap = density.lakes as LakeMap
-	if lakes != null and lakes.level_at(ground.x, ground.z) > ground.y:
-		return true
-	var rivers: RiverMap = density.rivers as RiverMap
-	return rivers != null and rivers.water_depth_at(ground.x, ground.z) > 0.0
+	return MapInfo.in_generated_water(_terrain, ground)
 
 
 func _box(

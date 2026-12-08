@@ -298,6 +298,21 @@ func is_underwater(position: Vector3) -> bool:
 	return liquid_world != null and liquid_world.liquid_depth_at(position) > 0.0
 
 
+## True when a spot of ground lies under the terrain's generated lakes or rivers, or less than
+## margin above a lake's level (read from the terrain's plan, so it works before the water fills).
+static func in_generated_water(terrain: Node, ground: Vector3, margin: float = 0.0) -> bool:
+	if terrain == null or not terrain.has_method("_get_bake_density"):
+		return false
+	var density: WorldDensity = terrain._get_bake_density()
+	if density == null:
+		return false
+	var lakes: LakeMap = density.lakes as LakeMap
+	if lakes != null and lakes.level_at(ground.x, ground.z) > ground.y - margin:
+		return true
+	var rivers: RiverMap = density.rivers as RiverMap
+	return rivers != null and rivers.water_depth_at(ground.x, ground.z) > 0.0
+
+
 ## Keeps a flying point inside the playable box (terrarium glass, battlefield edges).
 func clamp_to_bounds(position: Vector3) -> Vector3:
 	if bounds.size == Vector3.ZERO:
