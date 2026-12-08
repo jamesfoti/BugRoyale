@@ -1,6 +1,7 @@
 extends GutTest
 ## The terrain's liquids (TerrainLiquids) on chunks seeded by hand (LiquidSeed): liquid falls to
-## the floor and spreads level without losing volume, a wall holds a pool until a dig opens a
+## the floor and spreads level without losing volume, a little of it stays a puddle deep enough
+## to see, a wall holds a pool until a dig opens a
 ## door in it and the two sides even out, a cell filled in pushes its liquid up, `liquid_at`
 ## gives the depth under the surface and the liquid, liquid waits at the face of a chunk not
 ## built yet and runs in once it is, and the mesh is coloured by liquid.
@@ -46,17 +47,36 @@ func test_liquid_falls_to_the_floor_and_spreads_level_keeping_its_volume() -> vo
 	assert_eq(liquids.get_chunk_count(), 0, "a dry chunk nothing asked for is not kept")
 	liquids.request_chunk(Vector3i.ZERO)
 	liquids.take_seed(_box())
-	var added: float = liquids.add_liquid(Vector3(3, 3, 3), 3.0, TerrainLiquids.KIND_WATER)
-	assert_almost_eq(added, 3.0, 0.001, "it all fitted")
+	# Enough to cover the floor: a little less would stay a puddle (the next test).
+	var added: float = liquids.add_liquid(Vector3(2, 3, 3), 3.0, TerrainLiquids.KIND_WATER)
+	added += liquids.add_liquid(Vector3(5, 3, 4), 3.0, TerrainLiquids.KIND_WATER)
+	assert_almost_eq(added, 6.0, 0.001, "it all fitted")
 	liquids.settle(4000)
 	assert_eq(liquids.get_awake_count(), 0, "settled")
-	assert_almost_eq(liquids.get_total_volume(), 3.0, 0.05, "no liquid lost")
+	assert_almost_eq(liquids.get_total_volume(), 6.0, 0.05, "no liquid lost")
 	var floor_cells: Array[float] = _layer_masses(liquids, 1)
 	var on_floor: float = 0.0
 	for mass: float in floor_cells:
 		on_floor += mass
 	assert_almost_eq(on_floor, liquids.get_total_volume(), 0.001, "all of it on the floor")
 	assert_lt(floor_cells.max() - floor_cells.min(), 0.05, "spread level")
+
+
+func test_a_little_liquid_on_level_ground_stays_a_puddle_deep_enough_to_see() -> void:
+	var liquids: TerrainLiquids = _liquids()
+	liquids.request_chunk(Vector3i.ZERO)
+	liquids.take_seed(_box())
+	liquids.add_liquid(Vector3(3, 2, 3), 1.0, TerrainLiquids.KIND_WATER)
+	liquids.settle(4000)
+	assert_almost_eq(liquids.get_total_volume(), 1.0, 0.01, "no liquid lost")
+	var wet: int = 0
+	var deepest: float = 0.0
+	for mass: float in _layer_masses(liquids, 1):
+		if mass > 0.0:
+			wet += 1
+			deepest = maxf(deepest, mass)
+	assert_lt(wet, 36, "it did not creep over the whole floor")
+	assert_gt(deepest, 0.04, "deep enough to be drawn")
 
 
 func test_a_wall_holds_a_pool_until_a_door_is_dug_and_the_sides_even_out() -> void:

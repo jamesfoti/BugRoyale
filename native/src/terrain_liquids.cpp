@@ -617,7 +617,7 @@ void TerrainLiquids::flow_cell(const Vector3i &p_cell) {
 		int neighbour_index = 0;
 		CellState state = resolve(neighbour, neighbour_chunk, neighbour_index);
 		if (state == CELL_MISSING) {
-			if (mass > SPREAD_MIN) {
+			if (mass > SPILL_MIN) {
 				want(neighbour);
 			}
 			continue;
@@ -627,7 +627,10 @@ void TerrainLiquids::flow_cell(const Vector3i &p_cell) {
 		}
 		float neighbour_mass = neighbour_chunk->is_wet() ? neighbour_chunk->mass[neighbour_index] : 0.0f;
 		float difference = mass - neighbour_mass;
-		float least = neighbour_mass > 0.0f ? LEVEL_MIN : SPREAD_MIN;
+		float least = LEVEL_MIN;
+		if (neighbour_mass <= 0.0f) {
+			least = is_supported(neighbour) ? SPREAD_MIN : SPILL_MIN;
+		}
 		if (difference <= least) {
 			continue;
 		}
@@ -650,6 +653,16 @@ void TerrainLiquids::flow_cell(const Vector3i &p_cell) {
 }
 
 // A cell gave liquid away: it may give more, and the cells over and beside it may now pour in.
+bool TerrainLiquids::is_supported(const Vector3i &p_cell) const {
+	LiquidChunk *under_chunk = nullptr;
+	int under_index = 0;
+	CellState under = resolve(p_cell - UP, under_chunk, under_index);
+	if (under != CELL_OPEN) {
+		return true;
+	}
+	return under_chunk->is_wet() && under_chunk->mass[under_index] >= 0.99f;
+}
+
 void TerrainLiquids::wake_left(const Vector3i &p_cell) {
 	wake(p_cell);
 	wake(p_cell + UP);
@@ -1090,11 +1103,9 @@ Ref<TerrainMeshResult> TerrainLiquids::build_mesh(const Vector3i &p_chunk_coordi
 							if (solids[side] != 0 || masses[side] < SHOWN_MASS) {
 								continue;
 							}
+							// The liquid's own amount: a thin stream falling past the ground is
+							// drawn as a column, but the ground beside it is not painted with it.
 							float shown = MIN(masses[side], 1.0f);
-							int under = side - stride_y;
-							if (solids[under] == 0 && masses[under] < 0.99f) {
-								shown = MAX(shown, FALLING_SHOWN);
-							}
 							value = MIN(value, 0.5f - shown);
 						}
 					}

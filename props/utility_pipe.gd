@@ -281,7 +281,9 @@ func _pour(pool_radius: float, seconds: float) -> bool:
 		get_tree().get_first_node_in_group(&"terrain_world") as ChunkedTerrainWorld
 	)
 	var volume: float = PI * pool_radius * pool_radius * POUR_DEPTH
-	var spout: Vector3 = global_position - Vector3.UP * radius * 1.5
+	# Onto the dirt the drips land on: the liquid's chunks are only there round the ground, and
+	# the air under the joists, tens of metres up, has none to pour into.
+	var spout := Vector3(global_position.x, dirt_y + 0.5, global_position.z)
 	return LiquidSource.pour(get_parent(), world, spout, LIQUIDS[fluid], volume, seconds) != null
 
 

@@ -72,8 +72,15 @@ public:
 
 	// A cell holding less than this dries up.
 	static constexpr float MIN_MASS = 0.002f;
-	// A cell does not spread into a neighbour less than this lower than itself.
-	static constexpr float SPREAD_MIN = 0.01f;
+	// A cell spreads onto a dry neighbour with ground under it only while it holds more than
+	// this: a little liquid on level ground (a drip, a cracked pipe, a bucket) stays a puddle
+	// this deep instead of creeping out into a film too thin to draw. Between wet cells
+	// `LEVEL_MIN` evens them out.
+	static constexpr float SPREAD_MIN = 0.1f;
+	// Over an edge, onto a dry neighbour with nothing under it, a cell spills while it holds more
+	// than this: water runs on down a slope (whose 1 m cells are steps) instead of standing on
+	// every step.
+	static constexpr float SPILL_MIN = 0.005f;
 	// A move smaller than this does not wake the cells round it.
 	static constexpr float WAKE_MIN = 0.0005f;
 	// The least a cell holds to be drawn, and how full a falling cell is drawn (a thin stream
@@ -188,6 +195,8 @@ private:
 	void wake(const Vector3i &p_cell);
 	void wake_around(const Vector3i &p_cell);
 	void wake_left(const Vector3i &p_cell);
+	// Whether a cell has something under it to hold liquid up: ground, or a full cell.
+	bool is_supported(const Vector3i &p_cell) const;
 	void flow_cell(const Vector3i &p_cell);
 	// Starts a step when none is under way; false when nothing is awake.
 	bool begin_step();
