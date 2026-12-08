@@ -38,6 +38,8 @@ const SKY_RAY_LENGTH: float = 45.0
 const SKY_OPEN: float = 0.35
 const SKY_DARK_FLOOR: float = 0.07
 const SKY_FADE_PER_SECOND: float = 2.0
+## Things in a ray's way that are not ground (glass, a lid, props) it looks past at most.
+const SKY_LOOK_PAST: int = 4
 ## Rays per ring and each ring's elevation above the horizon, plus one straight up.
 const SKY_RINGS: Array = [[8, 15.0], [8, 45.0], [4, 75.0]]
 
@@ -202,8 +204,9 @@ func attach(scene_root: Node) -> void:
 				_sky_colors[parameter] = value
 
 
-## Counts the camera's rays that reach open air without touching the ground (the terrain
-## layer alone: a roof over the whole map is not a tunnel) and eases _sky toward that share.
+## Counts the camera's rays that reach open air without touching the ground and eases _sky
+## toward that share. Only the terrain's own ground counts: a roof over the whole map (the
+## terrarium's glass lid), a mushroom cap or a log is not a tunnel, and is looked past.
 func _probe_sky(delta: float) -> void:
 	if not is_inside_tree():
 		return
@@ -211,16 +214,37 @@ func _probe_sky(delta: float) -> void:
 	if camera == null or not camera.is_inside_tree():
 		return
 	var space: PhysicsDirectSpaceState3D = camera.get_world_3d().direct_space_state
+	var worlds: Array[ChunkedTerrainWorld] = MapInfo.terrain_worlds(get_tree())
 	var from: Vector3 = camera.global_position
 	var open: int = 0
 	for direction: Vector3 in _sky_rays:
-		var ray := PhysicsRayQueryParameters3D.create(
-			from, from + direction * SKY_RAY_LENGTH, MapInfo.TERRAIN_LAYER
-		)
-		if space.intersect_ray(ray).is_empty():
+		if _reaches_open_air(space, from, from + direction * SKY_RAY_LENGTH, worlds):
 			open += 1
 	var share: float = float(open) / _sky_rays.size()
 	_sky = move_toward(_sky, share, SKY_FADE_PER_SECOND * delta)
+
+
+## Whether a ray meets none of the terrain's ground. Anything else on the terrain layer in its
+## way is looked past, SKY_LOOK_PAST of them at most. A map with no terrain world counts every
+## hit as ground.
+static func _reaches_open_air(
+	space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, worlds: Array[ChunkedTerrainWorld]
+) -> bool:
+	var query := PhysicsRayQueryParameters3D.create(from, to, MapInfo.TERRAIN_LAYER)
+	for _look: int in SKY_LOOK_PAST + 1:
+		var hit: Dictionary = space.intersect_ray(query)
+		if hit.is_empty():
+			return true
+		if worlds.is_empty():
+			return false
+		var collider: Node = hit.get("collider") as Node
+		for world: ChunkedTerrainWorld in worlds:
+			if collider != null and world.is_ancestor_of(collider):
+				return false
+		var past: Array[RID] = query.exclude
+		past.append(hit.get("rid"))
+		query.exclude = past
+	return false
 
 
 func _apply() -> void:

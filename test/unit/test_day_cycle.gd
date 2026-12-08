@@ -1,6 +1,7 @@
 extends GutTest
 ## The day cycle's clock on its own (no map): daylight by the hour, the twilight, the dusk and
-## dawn crossings, the time to the next change, the clock text and where the sun stands.
+## dawn crossings, the time to the next change, the clock text and where the sun stands; and
+## the sky probe, which looks past a glass lid over the map.
 
 var _cycle: DayCycle
 
@@ -102,3 +103,28 @@ func test_sky_fan_points_up_and_covers_every_ring() -> void:
 	for direction: Vector3 in fan:
 		assert_gt(direction.y, 0.1, "every ray looks for the sky")
 		assert_almost_eq(direction.length(), 1.0, 0.001)
+
+
+func test_a_glass_lid_over_the_map_is_not_a_tunnel() -> void:
+	var lid := StaticBody3D.new()
+	lid.collision_layer = MapInfo.TERRAIN_LAYER
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(200.0, 1.0, 200.0)
+	shape.shape = box
+	lid.add_child(shape)
+	add_child_autofree(lid)
+	lid.global_position = Vector3(0.0, 10.0, 0.0)
+	await wait_physics_frames(2)
+	var space: PhysicsDirectSpaceState3D = lid.get_world_3d().direct_space_state
+	var below: Vector3 = Vector3.ZERO
+	var above: Vector3 = Vector3(0.0, 40.0, 0.0)
+	var terrain := ChunkedTerrainWorld.new()
+	autofree(terrain)
+	var worlds: Array[ChunkedTerrainWorld] = [terrain]
+	assert_true(
+		DayCycle._reaches_open_air(space, below, above, worlds), "the lid is not the ground"
+	)
+	assert_false(
+		DayCycle._reaches_open_air(space, below, above, []), "with no terrain, every hit is ground"
+	)
