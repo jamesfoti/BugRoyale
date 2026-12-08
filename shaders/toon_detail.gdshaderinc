@@ -6,10 +6,14 @@
 // detail: 0 none, 1 wood, 2 concrete, 3 block wall (running bond), 4 brick, 5 poured concrete.
 // detail_scale: world metres per real metre (the crawlspace builds at 100), so mortar joints
 // land at real block spacing. grain_axis: the object axis the wood runs along (0 x, 1 y, 2 z).
+// detail_in_world: the pattern from the world position instead of the object's, so the
+// separate pieces of one wall (round its vents and hatch) share one grid of courses; only for
+// unrotated boxes, whose own axes are the world's.
 
 uniform int detail = 0;
 uniform float detail_scale = 1.0;
 uniform int grain_axis = 0;
+uniform bool detail_in_world = false;
 
 float detail_hash(vec3 p) {
 	p = fract(p * vec3(0.1031, 0.1030, 0.0973));

@@ -16,10 +16,12 @@ uniform float roughness : hint_range(0.0, 1.0) = 1.0;
 
 varying vec3 v_local;
 varying vec3 v_local_normal;
+varying vec3 v_world;
 
 void vertex() {
 	v_local = VERTEX;
 	v_local_normal = NORMAL;
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
@@ -32,7 +34,7 @@ void fragment() {
 	}
 	vec3 color = base.rgb;
 	if (detail != 0) {
-		color = apply_detail(color, v_local, normalize(v_local_normal));
+		color = apply_detail(color, detail_in_world ? v_world : v_local, normalize(v_local_normal));
 	}
 	ALBEDO = color;
 	ROUGHNESS = roughness;

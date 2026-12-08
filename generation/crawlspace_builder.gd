@@ -924,7 +924,8 @@ func _wall_piece(
 		"Wall",
 		size,
 		position,
-		_material(CONCRETE_COLOR, 0.95, Detail.BLOCK if _block_masonry else Detail.POURED),
+		# In world space: the pieces round each opening carry on one wall's courses.
+		_material(CONCRETE_COLOR, 0.95, Detail.BLOCK if _block_masonry else Detail.POURED, 0, true),
 		MapInfo.STRUCTURE_LAYER
 	)
 
@@ -1914,11 +1915,18 @@ func _cylinder(
 
 
 ## A shared material per colour, roughness and detail. `grain_axis` is the object axis the
-## wood runs along (0 x, 1 y, 2 z) for Detail.WOOD.
+## wood runs along (0 x, 1 y, 2 z) for Detail.WOOD; `in_world` lays the pattern out from the
+## world position, for a wall built in pieces (unrotated boxes only).
 func _material(
-	color: Color, roughness: float = 0.95, detail: Detail = Detail.NONE, grain_axis: int = 0
+	color: Color,
+	roughness: float = 0.95,
+	detail: Detail = Detail.NONE,
+	grain_axis: int = 0,
+	in_world: bool = false
 ) -> StandardMaterial3D:
-	var key: String = "%s|%.2f|%d|%d" % [color.to_html(), roughness, detail, grain_axis]
+	var key: String = (
+		"%s|%.2f|%d|%d|%s" % [color.to_html(), roughness, detail, grain_axis, in_world]
+	)
 	if _materials.has(key):
 		return _materials[key]
 	var material := StandardMaterial3D.new()
@@ -1928,6 +1936,7 @@ func _material(
 		material.set_meta(&"toon_detail", int(detail))
 		material.set_meta(&"toon_detail_scale", _s)
 		material.set_meta(&"toon_grain_axis", grain_axis)
+		material.set_meta(&"toon_detail_in_world", in_world)
 	_materials[key] = material
 	return material
 

@@ -123,6 +123,9 @@ func _toon_version(material: Material) -> Material:
 		toon.set_shader_parameter("detail", int(source.get_meta(&"toon_detail")))
 		toon.set_shader_parameter("detail_scale", float(source.get_meta(&"toon_detail_scale", 1.0)))
 		toon.set_shader_parameter("grain_axis", int(source.get_meta(&"toon_grain_axis", 0)))
+		toon.set_shader_parameter(
+			"detail_in_world", bool(source.get_meta(&"toon_detail_in_world", false))
+		)
 	_converted[key] = toon
 	return toon
 
