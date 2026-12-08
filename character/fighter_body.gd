@@ -17,6 +17,10 @@ const FAR_STRIDE: int = 3
 const ANIMATE_DISTANCE: float = 60.0
 const DRAW_DISTANCE: float = 160.0
 const TIER_CHECK_FRAMES: int = 15
+## A body resting on another bug (a contact this square to up, or more) steps this far off it
+## each physics step (about 9 m/s).
+const STAND_ON_NORMAL: float = 0.5
+const SLIDE_OFF_STEP: float = 0.15
 
 ## Which bug this body is: skin, stats and weapon. Set before the body enters the tree.
 var character: LoadingScreen.PlayerCharacter = LoadingScreen.selected_player_character
@@ -108,6 +112,25 @@ func slide_step() -> void:
 	velocity *= _step_scale
 	move_and_slide()
 	velocity /= _step_scale
+	_slide_off_fighters()
+
+
+## Nobody stands on another bug: a body that came to rest on one (a beetle that charged onto
+## the player's back) steps off it sideways, a little each step, without passing through
+## anything.
+func _slide_off_fighters() -> void:
+	for collision_index: int in get_slide_collision_count():
+		var collision: KinematicCollision3D = get_slide_collision(collision_index)
+		var under: FighterBody = collision.get_collider() as FighterBody
+		if under == null or collision.get_normal().dot(up_direction) < STAND_ON_NORMAL:
+			continue
+		var away: Vector3 = (global_position - under.global_position).slide(up_direction)
+		if away.length_squared() < 0.0001:
+			away = (-global_basis.z).slide(up_direction)
+		if away.length_squared() < 0.0001:
+			away = up_direction.cross(Vector3.RIGHT)
+		move_and_collide(away.normalized() * SLIDE_OFF_STEP)
+		return
 
 
 func is_far_tier() -> bool:
