@@ -1070,6 +1070,8 @@ func _build_lawn() -> void:
 		# mouth): grass there would hang over the hole.
 		if not _terrain.is_solid_at(spot + Vector3.DOWN * GROUND_PROBE):
 			continue
+		if _in_water(spot):
+			continue
 		var size: float = _s * _rng.randf_range(0.7, 1.3)
 		var basis: Basis = (
 			Basis(Vector3.UP, _rng.randf() * TAU) * Basis.from_scale(Vector3(size, size, size))
@@ -1323,6 +1325,8 @@ func _build_trees() -> void:
 	for spot: Vector2 in spots:
 		var at := Vector3(_center.x + spot.x * _s, 0.0, _center.z + spot.y * _s)
 		at.y = _dirt_height(_center) - 0.3 * _s
+		if _in_water(Vector3(at.x, _dirt_height(at), at.z)):
+			continue
 		var trunk_height: float = _rng.randf_range(4.0, 6.0) * _s
 		var trunk_radius: float = _rng.randf_range(0.22, 0.32) * _s
 		_cylinder(
@@ -1365,6 +1369,21 @@ func _build_trees() -> void:
 
 func _dirt_height(point: Vector3) -> float:
 	return _terrain.get_surface_height_at(Vector3(point.x, 0.0, point.z))
+
+
+## Whether ground at a point lies under a lake or a river. Nothing grows in the water for now:
+## no grass in a lake, no tree in a river.
+func _in_water(ground: Vector3) -> bool:
+	if _terrain == null or not _terrain.has_method("_get_bake_density"):
+		return false
+	var density: WorldDensity = _terrain._get_bake_density()
+	if density == null:
+		return false
+	var lakes: LakeMap = density.lakes as LakeMap
+	if lakes != null and lakes.level_at(ground.x, ground.z) > ground.y:
+		return true
+	var rivers: RiverMap = density.rivers as RiverMap
+	return rivers != null and rivers.water_depth_at(ground.x, ground.z) > 0.0
 
 
 func _box(
