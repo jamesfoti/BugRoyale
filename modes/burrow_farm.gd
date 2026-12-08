@@ -586,7 +586,7 @@ func export_state() -> Dictionary:
 			. append(
 				{
 					"kind": int(crop_plant.kind),
-					"at": crop_plant.global_position,
+					"at": _saved_position(crop_plant),
 					"growth": crop_plant.growth,
 					"dawns": crop_plant.dawns_grown,
 					"store": crop_plant.store,
@@ -597,11 +597,17 @@ func export_state() -> Dictionary:
 	for crop_seed: CropSeed in _seeds:
 		if not is_instance_valid(crop_seed):
 			continue
-		var at: Vector3 = crop_seed.global_position - crop_seed.up * CropSeed.REST_HEIGHT
+		var at: Vector3 = _saved_position(crop_seed) - crop_seed.up * CropSeed.REST_HEIGHT
 		if crop_seed.is_carried() and crop_seed.bearer.is_valid():
 			at = crop_seed.bearer.get_position()
 		seed_states.append({"kind": int(crop_seed.kind), "at": at})
 	return {"plants": plant_states, "seeds": seed_states}
+
+
+## Where a plant or seed stands, also while the map is being freed on quit: then it may already be
+## out of the tree, and its place under the map's root is the same spot.
+func _saved_position(node: Node3D) -> Vector3:
+	return node.global_position if node.is_inside_tree() else node.position
 
 
 func _restore(state: Dictionary) -> void:
