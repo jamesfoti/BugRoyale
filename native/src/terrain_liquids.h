@@ -79,8 +79,10 @@ public:
 	static constexpr float SPREAD_MIN = 0.1f;
 	// Over an edge, onto a dry neighbour with nothing under it, a cell spills while it holds more
 	// than this: water runs on down a slope (whose 1 m cells are steps) instead of standing on
-	// every step.
+	// every step. The same goes for a dry neighbour on a step that drops away within
+	// `LEVEL_REACH` cells further on: only ground level that far keeps a puddle.
 	static constexpr float SPILL_MIN = 0.005f;
+	static constexpr int LEVEL_REACH = 6;
 	// A move smaller than this does not wake the cells round it.
 	static constexpr float WAKE_MIN = 0.0005f;
 	// The least a cell holds to be drawn, and how full a falling cell is drawn (a thin stream
@@ -197,6 +199,9 @@ private:
 	void wake_left(const Vector3i &p_cell);
 	// Whether a cell has something under it to hold liquid up: ground, or a full cell.
 	bool is_supported(const Vector3i &p_cell) const;
+	// Whether the ground from a cell on in a direction stays level (every cell held up) for
+	// `LEVEL_REACH` cells or up to a wall: false where it drops away, as on a slope's steps.
+	bool is_level_ahead(const Vector3i &p_cell, const Vector3i &p_direction) const;
 	void flow_cell(const Vector3i &p_cell);
 	// Starts a step when none is under way; false when nothing is awake.
 	bool begin_step();

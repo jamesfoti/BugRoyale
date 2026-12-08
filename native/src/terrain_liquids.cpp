@@ -629,7 +629,7 @@ void TerrainLiquids::flow_cell(const Vector3i &p_cell) {
 		float difference = mass - neighbour_mass;
 		float least = LEVEL_MIN;
 		if (neighbour_mass <= 0.0f) {
-			least = is_supported(neighbour) ? SPREAD_MIN : SPILL_MIN;
+			least = is_level_ahead(neighbour, SIDEWAYS[(first + turn) & 3]) ? SPREAD_MIN : SPILL_MIN;
 		}
 		if (difference <= least) {
 			continue;
@@ -652,7 +652,6 @@ void TerrainLiquids::flow_cell(const Vector3i &p_cell) {
 	}
 }
 
-// A cell gave liquid away: it may give more, and the cells over and beside it may now pour in.
 bool TerrainLiquids::is_supported(const Vector3i &p_cell) const {
 	LiquidChunk *under_chunk = nullptr;
 	int under_index = 0;
@@ -663,6 +662,24 @@ bool TerrainLiquids::is_supported(const Vector3i &p_cell) const {
 	return under_chunk->is_wet() && under_chunk->mass[under_index] >= 0.99f;
 }
 
+bool TerrainLiquids::is_level_ahead(const Vector3i &p_cell, const Vector3i &p_direction) const {
+	Vector3i ahead = p_cell;
+	for (int reach = 0; reach < LEVEL_REACH; reach++, ahead += p_direction) {
+		LiquidChunk *ahead_chunk = nullptr;
+		int ahead_index = 0;
+		CellState state = resolve(ahead, ahead_chunk, ahead_index);
+		if (state != CELL_OPEN) {
+			// A wall (or ground not loaded) ends the stretch: level as far as it went.
+			return true;
+		}
+		if (!is_supported(ahead)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// A cell gave liquid away: it may give more, and the cells over and beside it may now pour in.
 void TerrainLiquids::wake_left(const Vector3i &p_cell) {
 	wake(p_cell);
 	wake(p_cell + UP);
