@@ -48,15 +48,18 @@ Play
   Start over button on the map page to wipe it.
 - **Seeds to plant in Burrow.** Seeds about the size of a bug lie about the map (beside the
   garden's beds, and about the colony): sunflower, bean, pumpkin, clover (not on dry land) and
-  cactus fruit (only there). Walk over one with nothing on your back to carry it, as you carry
-  the queen's egg, and press R to plant it in open ground: the terrain's own, under the sky,
+  cactus fruit (only there). Walk over one to carry it on your back (on top of the queen's egg
+  if that is there too), and press R to plant it in open ground: the terrain's own, under the sky,
   level enough, dry and clear of other plants (the game says why not). It grows over a day to
   three of the day cycle, and once grown: a sunflower is a 34 m stalk to climb for a lookout
   and drops a seed and two food every morning; a bean is a vine to climb and drops three food
   a morning and a seed every other; a pumpkin holds 18 food, hands out four a morning, then
   leaves two seeds; a clover patch (7 m) hides any bug in it from the hornets; a cactus
-  pricks any enemy at its foot (10 a second) and spares the colony. Plants and seeds are
-  saved with the world (`modes/burrow_farm.gd`, `props/crops/`).
+  pricks any enemy at its foot (10 a second) and spares the colony. None of it waits for the
+  egg to be set down, and neither do the food, the spiders among it and the raiders: before
+  there is an entrance they gather round the egg, and food carried then is handed in once
+  there is one. Plants and seeds are saved with the world (`modes/burrow_farm.gd`,
+  `props/crops/`).
 - **What the ground is made of.** Under the topsoil the ground is stone with veins of sand,
   clay and gravel, and pockets of ore: 42 chemical elements, every one that is dug out of the
   Earth's crust as an ore or found native in it (no gases, nothing made only in a reactor).

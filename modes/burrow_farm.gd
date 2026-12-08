@@ -3,8 +3,10 @@ extends Node
 ## Seeds and the plants grown from them in Burrow (Crops). Wild seeds lie about the map, by the
 ## garden's beds where there is a garden; a bug walking over one with nothing on its back picks
 ## it up, and R plants it in open ground under the sky. A plant grows over its days of the day
-## cycle and then does its job: drops at dawn (food for the colony, its own seeds), clover's
-## cover from the hornets, a cactus's thorns. The mode (Burrow) makes one and hands it the day
+## cycle and then does its job: drops at dawn (food, its own seeds), clover's cover from the
+## hornets, a cactus's thorns. None of it waits on the colony: seeds lie about, are carried
+## (over the queen's egg when that is on the same back), planted and grown, and drop their food,
+## whether or not the egg is ever set down. The mode (Burrow) makes one and hands it the day
 ## cycle, its team, the hornets' prey group and how to drop food; the farm's state goes into the
 ## mode's save. Decisions are the host's, as everywhere (Authority).
 
@@ -48,8 +50,6 @@ var _hidden: Dictionary = {}
 var _pulse: float = 0.0
 ## Damage from thorns comes from the colony's side, so the colony is spared and the kill is its.
 var _thorns: Damageable
-## The last seed a bug with the egg on its back was told it cannot take: fighter id -> seed.
-var _told: Dictionary = {}
 
 
 ## Starts the farm on a mode's map: a restored state's plants and seeds, or fresh wild seeds.
@@ -152,13 +152,8 @@ func _on_seed_touched(crop_seed: CropSeed, body: FighterBody) -> void:
 		return
 	if _carried.has(fighter.id):
 		return
-	var queen: QueenAnt = _mode.get("queen") as QueenAnt
-	if queen != null and queen.state == QueenAnt.State.CARRIED and queen.bearer == fighter:
-		if _told.get(fighter.id) != crop_seed:
-			_told[fighter.id] = crop_seed
-			_mode.announce_to(fighter, "Your back holds the queen's egg: set her down first.", 2.5)
-		return
 	crop_seed.carried_by(fighter)
+	crop_seed.stacked = _has_the_egg(fighter)
 	_carried[fighter.id] = crop_seed
 	_mode.announce_to(
 		fighter,
@@ -170,12 +165,25 @@ func _on_seed_touched(crop_seed: CropSeed, body: FighterBody) -> void:
 	)
 
 
-## A seed on a fallen bug's back lands where it fell.
+## Whether the queen's egg rides on a fighter's back too (a seed then rides on top of it).
+func _has_the_egg(fighter: Fighter) -> bool:
+	var queen: QueenAnt = _mode.get("queen") as QueenAnt if _mode != null else null
+	return (
+		queen != null
+		and is_instance_valid(queen)
+		and queen.state == QueenAnt.State.CARRIED
+		and queen.bearer == fighter
+	)
+
+
+## A seed on a fallen bug's back lands where it fell; one on a living back rides over the egg
+## while the egg is there too.
 func _drop_from_the_fallen() -> void:
 	for fighter_id: int in _carried.keys():
 		var crop_seed: CropSeed = _carried[fighter_id]
 		var fighter: Fighter = crop_seed.bearer
 		if fighter != null and fighter.is_valid() and fighter.is_alive():
+			crop_seed.stacked = _has_the_egg(fighter)
 			continue
 		_carried.erase(fighter_id)
 		var at: Vector3 = crop_seed.global_position
@@ -186,7 +194,8 @@ func _drop_from_the_fallen() -> void:
 		crop_seed.set_down(at)
 
 
-## Wild seeds: by the garden's beds where there is a garden, else about the colony.
+## Wild seeds: by the garden's beds where there is a garden, else about the burrow (or the
+## players, where there is none).
 func _scatter_wild(count: int) -> void:
 	if _mode == null or _mode.map == null:
 		return
@@ -208,15 +217,19 @@ func _scatter_wild(count: int) -> void:
 			break
 
 
+## Where wild seeds gather round: the burrow's entrance, else a living player, else the map's
+## middle.
 func _anchor() -> Vector3:
-	var home: Vector3 = _mode.get("home")
-	if bool(_mode.get("founded")) and home != Vector3.INF:
+	var home: Variant = _mode.get("home")
+	if home is Vector3 and home != Vector3.INF:
 		return home
-	var queen_at: Vector3 = _mode.get("queen_position")
-	return queen_at if queen_at != Vector3.INF else _mode.map.center()
+	for human: Fighter in _mode.humans():
+		if human.is_valid() and human.is_alive():
+			return human.get_position()
+	return _mode.map.center()
 
 
-## A spot on the ground about the colony (or the egg), or INF.
+## A spot on the ground about the burrow (or the players), or INF.
 func _near_the_colony() -> Vector3:
 	var point: Vector3 = _mode.map.ground_point_near(_anchor(), WILD_REACH.x, WILD_REACH.y, 0.0)
 	return point
@@ -400,7 +413,7 @@ func _drop_spot(crop_plant: CropPlant) -> Vector3:
 
 
 func _drop_food_near(crop_plant: CropPlant) -> void:
-	if not drop_food.is_valid() or not bool(_mode.get("founded")):
+	if not drop_food.is_valid():
 		return
 	var spot: Vector3 = _drop_spot(crop_plant)
 	drop_food.call(spot + _up_at(spot) * ForageMaterial.REST_HEIGHT)

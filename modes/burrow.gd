@@ -10,6 +10,8 @@ extends GameMode
 ## until a bug picks it up again. Days are for digging (a carve pays out what it removed, building
 ## with the pickaxe spends it) and for food: crumbs, seeds and sugar lie about the surface, you
 ## carry them to where the egg was set down, and once there are workers they do too, one at a time.
+## None of that waits on the egg being set down: food lies about from the first day, round the
+## egg (or whoever carries it) until there is an entrance, with its spiders and the raiders.
 ## Every six food the hatched queen lays an egg, one a day, which lies by her and hatches a worker
 ## at the next dawn if it is still there. The colony can only be as big as the room dug for it: four
 ## to start with, plus one more for every forty cubic metres dug below the surface once it is
@@ -17,8 +19,8 @@ extends GameMode
 ## colony is loud, and more often after dark. They drift about the colony's patch and only dive at a
 ## bug that comes close; a forager carrying food is what they want most. Nights belong to the map
 ## besides: husks (bugs the fungus took) shambling for the burrow, and from the second night a
-## raiding party of black ants from a rival colony, all gone at dawn. Days have their own danger
-## once the colony is founded: trapdoor spiders lurk where the food lies, more of them as the days
+## raiding party of black ants from a rival colony, all gone at dawn. Days have their own danger:
+## trapdoor spiders lurk where the food lies, more of them as the days
 ## pass, and strike at whatever comes near, gone to ground at dusk. A worker that falls is gone for
 ## good, and its food lies where it fell; you are back at the burrow after a few seconds. The burrow
 ## is saved to disk with the ground it stands in (WorldSave) and is there, as left, next time. If
@@ -239,7 +241,7 @@ func _start_match() -> void:
 		_spawn_workers(anchor)
 		for _index: int in brood.eggs:
 			_place_egg()
-		_scatter_food()
+	_scatter_food()
 	farm = BurrowFarm.new()
 	farm.name = "BurrowFarm"
 	farm.team = TEAM
@@ -276,8 +278,7 @@ func _start_match() -> void:
 		director.start_finale()
 	else:
 		director.hasten_lull(first_hornets_seconds)
-		if founded:
-			_send_day_spiders()
+		_send_day_spiders()
 	if _restored and founded:
 		announce(
 			(
@@ -320,8 +321,8 @@ func _update_match(delta: float) -> void:
 		_tend_brood()
 	else:
 		_poll_found()
-		for husk: Fighter in _husks:
-			husk.brain.objective = queen_position
+		for attacker: Fighter in _husks + _raiders:
+			attacker.brain.objective = queen_position
 	husks_left = _count_alive(_husks)
 	raiders_left = _count_alive(_raiders)
 	spiders_left = _count_alive(_spiders)
@@ -532,6 +533,8 @@ func _found(spot: Vector3) -> void:
 	_check_shelter()
 	_scatter_food()
 	if not cycle.is_night():
+		# The day's spiders were round the egg: they dig in round the entrance instead.
+		_retire(_spiders)
 		_send_day_spiders()
 	announce(
 		(
@@ -621,17 +624,24 @@ func forage_radius() -> float:
 	return first_day_forage_radius + forage_radius_per_day * float(nights)
 
 
-## Tops the surface up to food_on_map pieces, scattered within today's reach of the entrance.
+## Tops the surface up to food_on_map pieces, scattered within today's reach of the entrance
+## (of the queen's egg, before the founding).
 func _scatter_food() -> void:
-	if home == Vector3.INF:
+	var center: Vector3 = _colony_center()
+	if center == Vector3.INF:
 		return
 	var present: int = 0
 	for node: Node in get_tree().get_nodes_in_group(ForageMaterial.GROUP):
 		if node is ForageMaterial and not (node as ForageMaterial).is_taken():
 			present += 1
 	for index: int in food_on_map - present:
-		var spot: Vector3 = map.ground_point_near(home, food_min_distance, forage_radius(), 0.4)
+		var spot: Vector3 = map.ground_point_near(center, food_min_distance, forage_radius(), 0.4)
 		_place_food(spot, index)
+
+
+## The colony's middle: the entrance once founded, the queen's egg before (on a back or down).
+func _colony_center() -> Vector3:
+	return home if founded else queen_position
 
 
 ## A piece of food for the colony at a spot (a grown plant's morning drop).
@@ -646,7 +656,9 @@ func _place_food(spot: Vector3, index: int) -> void:
 
 
 func _on_food_picked_up(food: ForageMaterial, body: FighterBody) -> void:
-	if not Authority.is_host() or food.is_taken() or match_over or not founded:
+	# Food lies about before the founding too: a bug may carry it then and hand it in once
+	# there is an entrance.
+	if not Authority.is_host() or food.is_taken() or match_over:
 		return
 	var fighter: Fighter = fighter_by_id(body.fighter_id)
 	if fighter == null:
@@ -668,7 +680,18 @@ func _on_food_picked_up(food: ForageMaterial, body: FighterBody) -> void:
 		_set_carried(fighter, in_hand + 1)
 		announce_to(
 			fighter,
-			"Food %d/%d in hand. Bring it to the entrance." % [in_hand + 1, soldier_carry],
+			(
+				"Food %d/%d in hand. %s"
+				% [
+					in_hand + 1,
+					soldier_carry,
+					(
+						"Bring it to the entrance."
+						if founded
+						else "Set the egg down to start a colony, then bring it there."
+					)
+				]
+			),
 			2.0
 		)
 
@@ -840,7 +863,7 @@ func _on_dusk() -> void:
 	for _index: int in mini(2 + nights * 2, max_husks):
 		_send_husk()
 	_retire(_spiders)
-	if founded and nights + 1 >= raiders_from_night:
+	if nights + 1 >= raiders_from_night:
 		var party: int = mini(
 			raider_base + raider_growth * (nights + 1 - raiders_from_night), raider_max
 		)
@@ -864,11 +887,11 @@ func _on_dawn() -> void:
 	_retire(_raiders)
 	announce("Dawn. Night %d survived; the husks crumble in the light." % nights, 4.0)
 	director.hasten_lull(first_hornets_seconds)
+	_scatter_food()
+	_send_day_spiders()
 	if founded:
 		_hatch()
 		_dawn_on_the_egg()
-		_scatter_food()
-		_send_day_spiders()
 	save_world()
 
 
@@ -923,7 +946,8 @@ func _send_husk() -> void:
 
 
 ## A black ant from the rival colony, armed like a soldier, setting out from one point with the
-## rest of its party for the entrance; a dead one from an earlier night is sent back out first.
+## rest of its party for the entrance (the queen's egg, before the founding); a dead one from an
+## earlier night is sent back out first.
 func _send_raider(from: Vector3) -> void:
 	var spot: Vector3 = map.ground_point_near(from, 0.0, 6.0, 1.2)
 	var raider: Fighter = _retired_one(_raiders)
@@ -941,7 +965,7 @@ func _send_raider(from: Vector3) -> void:
 	else:
 		raider.respawn_at(spot)
 	raider.brain.detection_range = 60.0
-	raider.brain.objective = home
+	raider.brain.objective = _colony_center()
 	raider.brain.objective_radius = 6.0
 	raider.brain.objective_focus = 30.0
 	raider.hold_fire(2.0)
@@ -950,7 +974,9 @@ func _send_raider(from: Vector3) -> void:
 ## A trapdoor spider dug in among the food: it sits at its spot and strikes at whatever comes
 ## within spider_detection, and bites.
 func _send_spider() -> void:
-	var spot: Vector3 = map.ground_point_near(home, food_min_distance, forage_radius(), 1.2)
+	var spot: Vector3 = map.ground_point_near(
+		_colony_center(), food_min_distance, forage_radius(), 1.2
+	)
 	var spider: Fighter = _retired_one(_spiders)
 	if spider == null:
 		spider = spawn_bot(LoadingScreen.PlayerCharacter.TRAPDOOR_SPIDER, ENEMY_TEAM, spot)

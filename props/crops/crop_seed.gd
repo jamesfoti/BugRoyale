@@ -16,12 +16,16 @@ const SETTLE_STEPS: int = 2
 ## Where it rides on a bearer: over its back and a little behind, as the queen's egg does.
 const CARRY_HEIGHT: float = 0.55
 const CARRY_BEHIND: float = 0.5
+## How much higher it rides when the queen's egg is on the same back: on top of the egg.
+const STACK_LIFT: float = 0.6
 
 var kind: Crops.Kind = Crops.Kind.SUNFLOWER
 ## Up at this spot.
 var up: Vector3 = Vector3.UP
 ## The bug carrying it (null while it lies on the ground).
 var bearer: Fighter
+## Whether it rides on top of something else on its bearer's back (the farm says).
+var stacked: bool = false
 
 var _mesh: MeshInstance3D
 var _time: float = 0.0
@@ -70,6 +74,7 @@ func carried_by(fighter: Fighter) -> void:
 ## Off a bug's back onto the ground at a point.
 func set_down(at: Vector3) -> void:
 	bearer = null
+	stacked = false
 	global_position = at + up * REST_HEIGHT
 	_mesh.transform = Transform3D()
 	set_deferred("monitoring", true)
@@ -85,7 +90,7 @@ func _process(delta: float) -> void:
 		global_position = (
 			bearer.get_position()
 			- forward * CARRY_BEHIND
-			+ up * (CARRY_HEIGHT + 0.04 * sin(_time * 6.0))
+			+ up * (CARRY_HEIGHT + (STACK_LIFT if stacked else 0.0) + 0.04 * sin(_time * 6.0))
 		)
 		_mesh.global_basis = Basis.looking_at(forward, up)
 		return
