@@ -39,6 +39,24 @@ const FOUNDATION_DEPTH: float = 48.0
 ## dig clears what it leaves over air (_on_brush_applied).
 const GROUND_PROBE: float = 0.5
 
+## The look of the air under the house where the crawlspace shares a sunlit map (the backyard;
+## see Atmosphere.ZONE_GROUP): dim, dusty, close. The crawlspace map has its own environment.
+const ZONE_LOOK: Dictionary = {
+	"ambient": 0.5,
+	"sun": 0.4,
+	"ambient_color": Color(0.45, 0.42, 0.4),
+	"fog_color": Color(0.05, 0.045, 0.04),
+	"fog_begin": 30.0,
+	"fog_end": 360.0,
+	"fog_density": 0.55,
+}
+## The plywood subfloor's thickness, in real metres.
+const SUBFLOOR: float = 0.02
+## The rotted gap in the subfloor along the back wall (floor_gap), in real metres: how far it
+## reaches in from the wall's inner face, and how long it runs along the wall.
+const GAP_DEPTH: float = 0.06
+const GAP_LENGTH: float = 0.15
+
 ## Masonry rolled by the matches so far this session, so the style never repeats more than
 ## twice in a row: a fair coin alone can run the same way four or five matches straight.
 static var _last_block_roll: int = -1
@@ -52,6 +70,19 @@ static var _block_roll_streak: int = 0
 ## Rolls the framing grid per match within realistic ranges: beam rows, pier and joist spacing,
 ## vent spacing, which wall has the hatch, and the clearance. Off keeps the exports exactly.
 @export var randomize_structure: bool = true
+## The patch of the terrain under the house, in world x/z. Empty: the whole terrain (the
+## crawlspace map). The backyard puts the house on one side of the garden's dirt.
+@export var region: Rect2 = Rect2()
+## The storm outside the vents: rain across every opening, water over the sills, lightning.
+## Off where the vents look out on a garden in the sun.
+@export var storm: bool = true
+## The wall that faces open ground (0/1: -z/+z, 2/3: -x/+x; -1: none): the hatch goes in it, and
+## its openings are plain holes onto what lies outside, with no glowing panel over them.
+@export_range(-1, 3, 1) var open_wall: int = -1
+## A strip of subfloor rotted away along the inside of the wall opposite the open wall, between
+## two vents: a bug that climbs the foundation wall's inner face comes up through it and crests
+## onto the house's floor (the backyard's way up into the house).
+@export var floor_gap: bool = false
 @export_group("Framing")
 ## A 2x10 joist on 16 inch centres.
 @export var joist_depth: float = 0.24
@@ -120,6 +151,8 @@ var _pier_xs: Array = []
 var _duct_x: float = 0.0
 ## Whether _roll_layout has run for this build.
 var _rolled: bool = false
+## The rotted gap in the subfloor, world x/z (no area: none).
+var _gap: Rect2 = Rect2()
 ## Pier volumes, handed to the ductwork's network so flyers avoid them too.
 var _pier_boxes: Array[AABB] = []
 ## Z of every main already laid, so the next one keeps its distance.
@@ -147,12 +180,15 @@ var _next_branch_side: float = 1.0
 func _ready() -> void:
 	add_to_group("map_ceiling")
 	add_to_group("crawlspace")
+	if region.has_area():
+		add_to_group(Atmosphere.ZONE_GROUP)
 	_terrain = get_node_or_null(terrain_path) as OpenTerrain
 	if _terrain != null:
 		# Rolled now, before the terrain's deferred first build, so the footings under the
 		# piers and the furnace go into that build instead of costing a second one.
 		_roll_layout()
-		_terrain.solids = _footings()
+		# Added to what is there: another builder (the garden's beds) may share the terrain.
+		_terrain.solids = _terrain.solids + _footings()
 	call_deferred("build")
 
 
@@ -171,6 +207,31 @@ func _roll_masonry() -> bool:
 ## World Y of the joists' underside: the map's ceiling for flyers.
 func get_ceiling_y() -> float:
 	return _ceiling - _joist_depth
+
+
+## World Y of the top of the subfloor: the house's floor.
+func get_floor_y() -> float:
+	return _ceiling + SUBFLOOR * _s
+
+
+## The air under the house and its look (Atmosphere.ZONE_GROUP): the footprint, from deep under
+## the dirt up to the subfloor.
+func get_zone() -> Dictionary:
+	if _terrain == null:
+		return {}
+	var rect: Rect2 = get_house_rect()
+	var bottom: float = _terrain.global_position.y - _half.y
+	var zone: Dictionary = ZONE_LOOK.duplicate()
+	zone["box"] = AABB(
+		Vector3(rect.position.x, bottom, rect.position.y),
+		Vector3(rect.size.x, get_floor_y() - bottom, rect.size.y)
+	)
+	return zone
+
+
+## Where that ceiling is: over the house.
+func get_ceiling_rect() -> Rect2:
+	return get_house_rect()
 
 
 ## Lightning timing, and restoring the vents after a flash.
@@ -209,7 +270,7 @@ func build() -> void:
 		_terrain.brush_applied.connect(_on_brush_applied)
 	if not _rolled:
 		_roll_layout()
-	var extents: Vector3 = _terrain.get_world_extents()
+	var extents: Vector3 = _extents()
 
 	_build_subfloor_and_joists(extents)
 	_build_girders_and_piers(extents)
@@ -218,7 +279,8 @@ func build() -> void:
 	_build_bulbs(extents)
 	_build_debris()
 	_build_mushrooms()
-	_build_storm()
+	if storm:
+		_build_storm()
 	print(
 		(
 			(
@@ -274,8 +336,13 @@ func _roll_layout() -> void:
 		_vent_spacing = _rng.randf_range(1.4, 2.4)
 		_hatch_wall = _rng.randi() % 4
 		_clearance = _rng.randf_range(0.8, 1.0)
-	var extents: Vector3 = _terrain.get_world_extents()
+	if open_wall >= 0:
+		_hatch_wall = open_wall
+	var extents: Vector3 = _extents()
 	_center = _terrain.global_position
+	if region.has_area():
+		var middle: Vector2 = region.get_center()
+		_center = Vector3(middle.x, _center.y, middle.y)
 	_center.y = _terrain.get_surface_datum_y()
 	_half = extents * 0.5
 	_ceiling = _center.y + _clearance * _s
@@ -293,6 +360,48 @@ func _roll_layout() -> void:
 	# The duct trunk takes one of the pier gaps.
 	var gaps: Array = _pier_gaps()
 	_duct_x = gaps[_rng.randi() % gaps.size()]
+	_gap = _pick_floor_gap() if floor_gap else Rect2()
+
+
+## The rotted gap: against the inner face of the wall opposite the open wall, between its first
+## two vents (so a bug climbing the face meets neither), clear of the joists running past it.
+func _pick_floor_gap() -> Rect2:
+	var wall: int = 2 if open_wall < 0 else (open_wall + 1 if open_wall % 2 == 0 else open_wall - 1)
+	var along_x: bool = wall < 2
+	var side: float = -1.0 if wall % 2 == 0 else 1.0
+	var length: float = (_half.x if along_x else _half.z) * 2.0
+	var spacing: float = _vent_spacing * _s
+	var vents: int = maxi(int(floor((length - 0.8 * _s) / spacing)), 1)
+	var along: float = -(vents - 1) * spacing * 0.5 + spacing * 0.5
+	var depth: float = GAP_DEPTH * _s
+	var run: float = GAP_LENGTH * _s
+	var face: float = side * ((_half.z if along_x else _half.x) - _wall)
+	var inner: float = face - side * depth * 0.5
+	var middle: Vector2 = (
+		Vector2(_center.x + along, _center.z + inner)
+		if along_x
+		else Vector2(_center.x + inner, _center.z + along)
+	)
+	var size: Vector2 = Vector2(run, depth) if along_x else Vector2(depth, run)
+	return Rect2(middle - size * 0.5, size)
+
+
+## The rotted gap in the subfloor, world x/z (no area: none).
+func get_floor_gap() -> Rect2:
+	return _gap
+
+
+## The size of the crawlspace: the region across, the terrain's own height.
+func _extents() -> Vector3:
+	var extents: Vector3 = _terrain.get_world_extents()
+	if region.has_area():
+		extents = Vector3(region.size.x, extents.y, region.size.y)
+	return extents
+
+
+## The house's footprint in world x/z (the region, or the whole terrain).
+func get_house_rect() -> Rect2:
+	return Rect2(_center.x - _half.x, _center.z - _half.z, _half.x * 2.0, _half.z * 2.0)
 
 
 ## The midpoints between neighbouring piers (the terrain's centre with a single pier).
@@ -488,15 +597,17 @@ func _build_subfloor_and_joists(extents: Vector3) -> void:
 	var framing := Node3D.new()
 	framing.name = "Framing"
 	add_child(framing)
-	var subfloor: float = 0.02 * _s
-	# Plywood subfloor on top of the joists.
-	_box(
-		framing,
-		"Subfloor",
-		Vector3(extents.x, subfloor, extents.z),
-		Vector3(_center.x, _ceiling + subfloor * 0.5, _center.z),
-		_material(PLYWOOD_COLOR, 0.95, Detail.WOOD, 0)
-	)
+	var subfloor: float = SUBFLOOR * _s
+	# Plywood subfloor on top of the joists, round the rotted gap if there is one.
+	for piece: Rect2 in _floor_pieces(extents):
+		var middle: Vector2 = piece.get_center()
+		_box(
+			framing,
+			"Subfloor",
+			Vector3(piece.size.x, subfloor, piece.size.y),
+			Vector3(middle.x, _ceiling + subfloor * 0.5, middle.y),
+			_material(PLYWOOD_COLOR, 0.95, Detail.WOOD, 0)
+		)
 	# Joists run the full depth, drawn as one MultiMesh.
 	var joist_mesh := BoxMesh.new()
 	joist_mesh.size = Vector3(_joist_width, _joist_depth, extents.z)
@@ -504,14 +615,20 @@ func _build_subfloor_and_joists(extents: Vector3) -> void:
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = joist_mesh
 	var count: int = int(floor((extents.x - _wall * 2.0) / _joist_spacing))
-	multimesh.instance_count = count
 	var first_x: float = _center.x - (count - 1) * _joist_spacing * 0.5
+	# A joist that would run across the rotted gap is left out, so the gap opens straight down.
+	var joist_xs: Array[float] = []
 	for index: int in count:
+		var x: float = first_x + index * _joist_spacing
+		if _gap.has_area() and absf(x - _gap.get_center().x) < (_gap.size.x + _joist_width) * 0.5:
+			continue
+		joist_xs.append(x)
+	multimesh.instance_count = joist_xs.size()
+	for index: int in joist_xs.size():
 		multimesh.set_instance_transform(
 			index,
 			Transform3D(
-				Basis.IDENTITY,
-				Vector3(first_x + index * _joist_spacing, _ceiling - _joist_depth * 0.5, _center.z)
+				Basis.IDENTITY, Vector3(joist_xs[index], _ceiling - _joist_depth * 0.5, _center.z)
 			)
 		)
 	var joists := MultiMeshInstance3D.new()
@@ -532,14 +649,49 @@ func _build_subfloor_and_joists(extents: Vector3) -> void:
 			),
 			_wood(0)
 		)
-	# One slab collider for the whole joist zone and subfloor, on the structure layer.
-	_collider(
-		framing,
-		"CeilingCollider",
-		Vector3(extents.x, _joist_depth + subfloor, extents.z),
-		Vector3(_center.x, _ceiling - _joist_depth * 0.5 + subfloor * 0.5, _center.z),
-		MapInfo.STRUCTURE_LAYER
+		# And the band joists closing the ends of the joist bays, on the outer edge of the
+		# walls the joists run along (clear of a rotted gap inside them): without them the
+		# daylight shows between the wall and the subfloor.
+		_box(
+			framing,
+			"BandJoist",
+			Vector3(_joist_width, _joist_depth, extents.z),
+			Vector3(
+				_center.x + sign * (_half.x - _joist_width * 0.5),
+				_ceiling - _joist_depth * 0.5,
+				_center.z
+			),
+			_wood(2)
+		)
+	# One slab collider for the whole joist zone and subfloor (in pieces round the rotted gap),
+	# on the structure layer.
+	for piece: Rect2 in _floor_pieces(extents):
+		var middle: Vector2 = piece.get_center()
+		_collider(
+			framing,
+			"CeilingCollider",
+			Vector3(piece.size.x, _joist_depth + subfloor, piece.size.y),
+			Vector3(middle.x, _ceiling - _joist_depth * 0.5 + subfloor * 0.5, middle.y),
+			MapInfo.STRUCTURE_LAYER
+		)
+
+
+## The subfloor's footprint in world x/z, less the rotted gap: the whole of it, or the pieces
+## round the gap.
+func _floor_pieces(extents: Vector3) -> Array[Rect2]:
+	var whole := Rect2(
+		_center.x - extents.x * 0.5, _center.z - extents.z * 0.5, extents.x, extents.z
 	)
+	if not _gap.has_area():
+		return [whole]
+	var gap: Rect2 = _gap.intersection(whole)
+	var pieces: Array[Rect2] = [
+		Rect2(whole.position.x, whole.position.y, gap.position.x - whole.position.x, whole.size.y),
+		Rect2(gap.end.x, whole.position.y, whole.end.x - gap.end.x, whole.size.y),
+		Rect2(gap.position.x, whole.position.y, gap.size.x, gap.position.y - whole.position.y),
+		Rect2(gap.position.x, gap.end.y, gap.size.x, whole.end.y - gap.end.y),
+	]
+	return pieces.filter(func(piece: Rect2) -> bool: return piece.has_area())
 
 
 ## Girders flush with the joists (the joists hang on them), each on a row of block piers.
@@ -679,15 +831,17 @@ func _build_foundation_walls(extents: Vector3) -> void:
 		for index: int in vent_count:
 			openings.append([first + index * spacing, vent_width, vent_bottom, vent_top, false])
 		if wall == _hatch_wall:
-			# Access hatch in the +Z wall: dirt level up to the joists.
+			# Access hatch in the middle of its wall: dirt level up to the joists.
+			var hatch_at: Vector3 = (
+				Vector3(_center.x, 0.0, _center.z + side * _half.z)
+				if along_x
+				else Vector3(_center.x + side * _half.x, 0.0, _center.z)
+			)
 			openings.append(
 				[
 					0.0,
 					0.6 * _s,
-					(
-						_terrain.get_surface_height_at(Vector3(_center.x, 0.0, _center.z + _half.z))
-						- 0.03 * _s
-					),
+					_terrain.get_surface_height_at(hatch_at) - 0.03 * _s,
 					wall_top,
 					true
 				]
@@ -707,6 +861,10 @@ func _build_foundation_walls(extents: Vector3) -> void:
 			_wall_piece(foundation, along_x, offset, left, right, bottom, opening[2])
 			_wall_piece(foundation, along_x, offset, left, right, opening[3], wall_top)
 			var lit: bool = opening[4] or index == lit_vent
+			if wall == open_wall:
+				# A plain hole onto the garden: its daylight is the sun's own.
+				cursor = right
+				continue
 			_opening_light(
 				foundation,
 				along_x,

@@ -16,6 +16,10 @@ extends Node
 ## DayCycle does, after this one): the atmosphere follows whichever environment the scene shows, and
 ## runs after everything else each frame (process_priority), dimming the ambient light the day cycle
 ## set rather than overwriting it.
+##
+## A map may have zones with a look of their own (the group ZONE_GROUP; get_zone() gives the
+## box and the look): the backyard's crawlspace under the house is dim, dusty and close. With
+## the camera in one, the air blends to its look over a second, as it does underground.
 
 ## While the map builds: the haze's farthest reach (where it has thinned to nothing once the
 ## built edge is past it), and where it begins at most.
@@ -55,6 +59,11 @@ const SKY_LOOK_PAST: int = 4
 const SKY_EVERY: int = 5
 ## How fast the look follows the camera in or out of the ground, in full blends a second.
 const BLEND_RATE: float = 1.2
+## Nodes with a zone of their own look. get_zone() returns {"box": AABB, "ambient": share of
+## the ambient light left, "sun": share of the sun left (its toon shadow band lights even what
+## its shadow covers, so a roof alone leaves a room in daylight), "ambient_color": Color,
+## "fog_color": Color, "fog_begin", "fog_end", "fog_density"}.
+const ZONE_GROUP: StringName = &"map_zone"
 
 var _world_environment: WorldEnvironment
 var _environment: Environment
@@ -77,6 +86,17 @@ var _own_sky_affect: float = 0.0
 var _edge: float = HAZE_END
 var _edge_target: float = HAZE_END
 var _edge_tick: int = 0
+## The zone the camera is in (its look), and the blend into it: 1 inside, 0 out.
+var _zone: Dictionary = {}
+var _zone_blend: float = 0.0
+var _zone_target: float = 0.0
+## The ambient colour as the scene set it, before a zone tints it.
+var _ambient_color: Color = Color.WHITE
+## The scene's sun, its energy as set (by the scene, or the day cycle frame by frame) before a
+## zone dims it, and the value last written over it.
+var _sun: DirectionalLight3D
+var _sun_energy: float = 1.0
+var _sun_written: float = -1.0
 
 
 ## Gives a scene's game view its atmosphere (the PlayerSpawner adds it with the player).
@@ -97,6 +117,12 @@ func _ready() -> void:
 	_environment = _world_environment.environment.duplicate() as Environment
 	_world_environment.environment = _environment
 	_ambient_energy = _environment.ambient_light_energy
+	_ambient_color = _environment.ambient_light_color
+	for light: Node in get_parent().find_children("*", "DirectionalLight3D", true, false):
+		if _sun == null or light.get_parent() == get_parent():
+			_sun = light as DirectionalLight3D
+	if _sun != null:
+		_sun_energy = _sun.light_energy
 	_own_fog = (
 		_environment.fog_enabled and _environment.fog_mode == Environment.FOG_MODE_EXPONENTIAL
 	)
@@ -127,17 +153,25 @@ func _process(delta: float) -> void:
 		_edge_target = _built_edge()
 	if _edge_tick % SKY_EVERY == 1:
 		_blend_target = 1.0 if _underground() else 0.0
+		var zone: Dictionary = _zone_of_camera()
+		if not zone.is_empty():
+			_zone = zone
+		_zone_target = 0.0 if zone.is_empty() else 1.0
 	var settled: bool = (
-		is_equal_approx(_blend_target, _blend) and is_equal_approx(_edge, _edge_target)
+		is_equal_approx(_blend_target, _blend)
+		and is_equal_approx(_edge, _edge_target)
+		and is_equal_approx(_zone_target, _zone_blend)
 	)
 	if not settled:
 		_blend = move_toward(_blend, _blend_target, delta * BLEND_RATE)
+		_zone_blend = move_toward(_zone_blend, _zone_target, delta * BLEND_RATE)
 		# Closing in is at once (no unbuilt edge shows); opening is gradual.
 		if _edge_target < _edge:
 			_edge = _edge_target
 		else:
 			_edge = move_toward(_edge, _edge_target, delta * EDGE_RATE)
-	if not settled or adopted or _environment.ambient_light_energy != _ambient_written:
+	var sun_moved: bool = _sun != null and _sun.light_energy != _sun_written
+	if not settled or adopted or sun_moved or _environment.ambient_light_energy != _ambient_written:
 		_apply()
 
 
@@ -161,6 +195,18 @@ func _built_edge() -> float:
 	for terrain: ChunkedTerrainWorld in MapInfo.terrain_worlds(get_tree()):
 		reach = minf(reach, terrain.get_built_reach(camera.global_position))
 	return clampf(reach - EDGE_MARGIN, EDGE_NEAREST, HAZE_END)
+
+
+## The look of the zone the camera is in (empty outside every zone).
+func _zone_of_camera() -> Dictionary:
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	if camera == null:
+		return {}
+	for node: Node in get_tree().get_nodes_in_group(ZONE_GROUP):
+		var zone: Dictionary = node.call("get_zone")
+		if not zone.is_empty() and (zone["box"] as AABB).has_point(camera.global_position):
+			return zone
+	return {}
 
 
 ## Whether the camera is in the ground (is_underground_at).
@@ -228,11 +274,23 @@ static func _reaches_sky(
 ## moves out past half of HAZE_END, and is gone at HAZE_END (the map built).
 func _apply() -> void:
 	var t: float = smoothstep(0.0, 1.0, _blend)
+	var in_zone: float = smoothstep(0.0, 1.0, _zone_blend) if not _zone.is_empty() else 0.0
 	if _environment.ambient_light_energy != _ambient_written:
 		# Set by someone else since (the day cycle): that is the light to dim now.
 		_ambient_energy = _environment.ambient_light_energy
-	_environment.ambient_light_energy = _ambient_energy * lerpf(1.0, DARK_AMBIENT, t)
+	var zone_ambient: float = lerpf(1.0, float(_zone.get("ambient", 1.0)), in_zone)
+	_environment.ambient_light_energy = (
+		_ambient_energy * lerpf(1.0, DARK_AMBIENT, t) * zone_ambient
+	)
 	_ambient_written = _environment.ambient_light_energy
+	_environment.ambient_light_color = _ambient_color.lerp(
+		_zone.get("ambient_color", _ambient_color), in_zone
+	)
+	if _sun != null and is_instance_valid(_sun):
+		if _sun.light_energy != _sun_written:
+			_sun_energy = _sun.light_energy
+		_sun.light_energy = _sun_energy * lerpf(1.0, float(_zone.get("sun", 1.0)), in_zone)
+		_sun_written = _sun.light_energy
 	if _own_fog:
 		_environment.fog_light_color = _own_color.lerp(DARK_COLOR, t)
 		_environment.fog_density = lerpf(_own_density, DARK_DENSITY, t)
@@ -241,7 +299,13 @@ func _apply() -> void:
 	var haze_end: float = minf(HAZE_END, _edge)
 	var haze_begin: float = minf(HAZE_BEGIN, haze_end * 0.4)
 	var haze_density: float = clampf(2.0 - 2.0 * haze_end / HAZE_END, 0.0, 1.0)
-	_environment.fog_light_color = _haze_color.lerp(DARK_COLOR, t)
+	var haze_color: Color = _haze_color
+	if in_zone > 0.0:
+		haze_color = haze_color.lerp(_zone["fog_color"], in_zone)
+		haze_begin = lerpf(haze_begin, float(_zone["fog_begin"]), in_zone)
+		haze_end = lerpf(haze_end, float(_zone["fog_end"]), in_zone)
+		haze_density = lerpf(haze_density, float(_zone["fog_density"]), in_zone)
+	_environment.fog_light_color = haze_color.lerp(DARK_COLOR, t)
 	_environment.fog_depth_begin = lerpf(haze_begin, DARK_BEGIN, t)
 	_environment.fog_depth_end = lerpf(haze_end, DARK_END, t)
 	_environment.fog_density = lerpf(haze_density, 1.0, t)

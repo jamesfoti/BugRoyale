@@ -14,6 +14,9 @@ uniform float moss_patch_size : hint_range(1.0, 40.0) = 9.0;
 uniform float soil_grain_size : hint_range(0.1, 10.0) = 1.3;
 // How much of the ground the moss covers (0 = bare soil, 1 = all moss).
 uniform float moss_coverage : hint_range(0.0, 1.0) = 0.55;
+// Bare ground (no moss) inside this world rectangle: min x, min z, max x, max z. The backyard's
+// crawlspace, where nothing grows under the house. Empty (zero size) leaves the moss everywhere.
+uniform vec4 bare_rect = vec4(0.0);
 // Surface normal Y below which the ground turns to rock (steep faces), with a soft edge.
 uniform float rock_slope_start : hint_range(0.0, 1.0) = 0.45;
 uniform float rock_slope_end : hint_range(0.0, 1.0) = 0.7;
@@ -83,6 +86,9 @@ void fragment() {
 	float moss_threshold = 1.0 - moss_coverage;
 	float moss = smoothstep(moss_threshold - 0.12, moss_threshold + 0.12, patch) * smoothstep(0.55, 0.85, up);
 	vec3 moss_shade = mix(moss_color.rgb, moss_bright_color.rgb, fbm(ground / (soil_grain_size * 2.0)));
+	vec2 inside = step(bare_rect.xy, ground) * step(ground, bare_rect.zw);
+	float bare = inside.x * inside.y;
+	moss *= 1.0 - bare;
 	vec3 base = mix(soil, moss_shade, moss);
 
 	// Steep faces show slate, in strata: the altitude, bent by a slow noise, picks the
@@ -97,7 +103,10 @@ void fragment() {
 	// Ground the player built from a placed material (dirt, stone, sand...) carries that
 	// material's colour in the vertex colour with alpha 0; natural ground (and a mesh with no
 	// vertex colours at all) is white with alpha 1.
-	base = mix(base, COLOR.rgb * (0.88 + 0.24 * grain), 1.0 - COLOR.a);
+	// On bare ground only a placed material shows: the land's climate tint stays outside.
+	float tint = 1.0 - COLOR.a;
+	tint *= mix(1.0, step(0.9, tint), bare);
+	base = mix(base, COLOR.rgb * (0.88 + 0.24 * grain), tint);
 
 	ALBEDO = base;
 	ROUGHNESS = 1.0;

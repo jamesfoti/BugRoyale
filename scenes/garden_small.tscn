@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/garden.tscn" id="1"]
+
+[node name="GardenPatch" instance=ExtResource("1")]
+
+[node name="TerrainWorld" parent="."]
+chunks_x = 20
+chunks_z = 20
+
+[node name="Garden" parent="."]
+structure_scale = 50.0
+grass_tufts = 1600

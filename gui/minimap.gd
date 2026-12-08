@@ -181,9 +181,10 @@ func _aim_camera() -> void:
 	_forward = heading.normalized()
 	_right = _forward.cross(up).normalized()
 	var height: float = _camera_height
-	if map != null and map.ceiling_y < INF:
+	var ceiling: float = map.ceiling_at(position_now) if map != null else INF
+	if ceiling < INF:
 		# Under a crawlspace's joists: stay below them, or the map would show the subfloor.
-		height = clampf(map.ceiling_y - position_now.y - 2.0, 6.0, _camera_height)
+		height = clampf(ceiling - position_now.y - 2.0, 6.0, _camera_height)
 	_camera.global_transform = Transform3D(Basis(_right, _forward, up), position_now + up * height)
 
 

@@ -8,6 +8,10 @@ const REFERENCE_SIZE: Vector3 = Vector3.ONE
 const WALL_THICKNESS: float = 0.025
 const WALL_COLLISION_LAYER: int = 1
 
+## No lid: the backyard's terrarium in the house is open to the room, so a bug that climbs the
+## glass can drop in over the rim.
+@export var open_top: bool = false
+
 
 func _ready() -> void:
 	if not Engine.is_editor_hint() or is_inside_tree():
@@ -65,9 +69,13 @@ func _build_procedural_panels() -> void:
 	_add_panel(
 		"Bottom", Vector3(sx, thickness, sz), Vector3(0.0, thickness * 0.5, 0.0), glass_material
 	)
-	_add_panel(
-		"Top", Vector3(sx, thickness, sz), Vector3(0.0, sy - thickness * 0.5, 0.0), glass_material
-	)
+	if not open_top:
+		_add_panel(
+			"Top",
+			Vector3(sx, thickness, sz),
+			Vector3(0.0, sy - thickness * 0.5, 0.0),
+			glass_material
+		)
 	_add_panel(
 		"Front",
 		Vector3(sx, sy, thickness),

@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/crawlspace.tscn" id="1"]
+
+[node name="CrawlspaceCorner" instance=ExtResource("1")]
+
+[node name="TerrainWorld" parent="."]
+chunks_x = 20
+chunks_z = 20
+
+[node name="Crawlspace" parent="."]
+rock_count = 50
+block_count = 8
+brick_count = 12
+scrap_count = 8
+mushroom_clusters = 7

@@ -593,7 +593,20 @@ func _raycast_terrain_from_view(player: Node) -> Dictionary:
 		and (player as Node3D).global_position.distance_to(raycast_hit.position) > edit_distance
 	):
 		return {}
+	_follow_terrain(raycast_hit.get("collider") as Node)
 	return raycast_hit
+
+
+## Takes up the terrain the aim is on when a map has more than one (the backyard's, and the
+## terrarium's in the house), between strokes only.
+func _follow_terrain(collider: Node) -> void:
+	if _is_painting or collider == null:
+		return
+	var node: Node = collider
+	while node != null and not node is ChunkedTerrainWorld:
+		node = node.get_parent()
+	if node != null and node != _terrain:
+		_terrain = node as ChunkedTerrainWorld
 
 
 func _is_camera_orbiting(player: Node) -> bool:

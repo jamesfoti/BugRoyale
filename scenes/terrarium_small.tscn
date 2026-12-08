@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/terrarium.tscn" id="1"]
+
+[node name="TerrariumTank" instance=ExtResource("1")]
+
+[node name="TerrariumRoom" parent="."]
+terrarium_chunks_x = 20
+terrarium_chunks_z = 20

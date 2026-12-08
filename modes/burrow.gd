@@ -230,7 +230,8 @@ func _start_match() -> void:
 
 	var saved: Dictionary = WorldSave.load_world(MODE_ID, _map_id)
 	if saved.is_empty():
-		queen_position = map.random_surface_point(0.0)
+		# In the open: the backyard's yard, not the dark under the house.
+		queen_position = map.random_surface_point(0.0, 0.0, -INF, map.open_area)
 	else:
 		_restored = true
 		_apply_state(saved.get("mode", {}))

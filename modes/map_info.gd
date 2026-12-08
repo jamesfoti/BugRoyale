@@ -22,7 +22,15 @@ var world: Node3D
 var bounds: AABB = AABB()
 var water: TerrariumWater
 ## World Y of an overhead ceiling (a crawlspace's joists), INF on open maps. Flyers stay under it.
+## The highest of them where a map has several (ceiling_at tells them apart).
 var ceiling_y: float = INF
+
+## The open ground under the sky in world x/z, where a game starts (the backyard's yard, not
+## the crawlspace beside it). No area: the whole map.
+var open_area: Rect2 = Rect2()
+
+## Every ceiling: [Rect2 in world x/z it covers (no area: everywhere), its world Y].
+var _ceilings: Array = []
 
 var _space: PhysicsDirectSpaceState3D
 
@@ -60,6 +68,8 @@ static func from_scene(scene_root: Node) -> MapInfo:
 		# A builder may fence off part of the dirt (the garden's chain-link): play stays inside
 		# its footprint, keeping the terrain's own vertical range.
 		for bounds_node: Node in scene_root.get_tree().get_nodes_in_group("map_bounds"):
+			if bounds_node.has_method("get_open_rect"):
+				info.open_area = bounds_node.call("get_open_rect")
 			if bounds_node.has_method("get_play_bounds"):
 				var play: AABB = bounds_node.call("get_play_bounds")
 				info.bounds = AABB(
@@ -68,12 +78,20 @@ static func from_scene(scene_root: Node) -> MapInfo:
 				)
 		# A map with overhead structure (CrawlspaceBuilder) caps flight at its ceiling, which may
 		# sit well above the dirt's voxel volume; the playable box grows up to meet it.
+		# The backyard has two: open sky over the yard, the joists over the crawlspace.
 		for ceiling_node: Node in scene_root.get_tree().get_nodes_in_group("map_ceiling"):
-			info.ceiling_y = (
+			var height: float = (
 				float(ceiling_node.call("get_ceiling_y"))
 				if ceiling_node.has_method("get_ceiling_y")
 				else info.bounds.end.y
 			)
+			var covers: Rect2 = (
+				ceiling_node.call("get_ceiling_rect")
+				if ceiling_node.has_method("get_ceiling_rect")
+				else Rect2()
+			)
+			info._ceilings.append([covers, height])
+			info.ceiling_y = height if info.ceiling_y == INF else maxf(info.ceiling_y, height)
 			if info.ceiling_y > info.bounds.end.y:
 				info.bounds.size.y = info.ceiling_y - info.bounds.position.y
 	# A map may carry a body of water (the terrarium's pool).
@@ -108,6 +126,16 @@ static func terrain_worlds(tree: SceneTree) -> Array[ChunkedTerrainWorld]:
 		if playable != null and not worlds.has(playable):
 			worlds.append(playable)
 	return worlds
+
+
+## The ceiling over a point: the lowest of those covering it (INF on open maps).
+func ceiling_at(position: Vector3) -> float:
+	var lowest: float = INF
+	for ceiling: Array in _ceilings:
+		var covers: Rect2 = ceiling[0]
+		if not covers.has_area() or covers.has_point(Vector2(position.x, position.z)):
+			lowest = minf(lowest, float(ceiling[1]))
+	return lowest if not _ceilings.is_empty() else ceiling_y
 
 
 ## Up at a point. World up on every map today; kept as the one place a curved map would
@@ -188,9 +216,10 @@ func side_of(position: Vector3) -> float:
 
 
 ## Random spot on the ground (plus clearance). side: 0 = anywhere, -1/+1 = that half of the map.
-## min_height: only accept ground at least this high (world Y).
+## min_height: only accept ground at least this high (world Y). within: only inside this world
+## x/z rectangle (open_area, say), when it has an area.
 func random_surface_point(
-	clearance: float = 1.2, side: float = 0.0, min_height: float = -INF
+	clearance: float = 1.2, side: float = 0.0, min_height: float = -INF, within: Rect2 = Rect2()
 ) -> Vector3:
 	# The middle of a deep map is underground: the ground under it, if all else fails.
 	var middle: Dictionary = ground_hit(center())
@@ -205,14 +234,14 @@ func random_surface_point(
 			x_max = bounds.get_center().x - bounds.size.x * 0.1
 		elif side > 0.0:
 			x_min = bounds.get_center().x + bounds.size.x * 0.1
-		var column := Vector3(
-			randf_range(x_min, x_max),
-			0.0,
-			randf_range(
-				lerpf(bounds.position.z, bounds.end.z, margin),
-				lerpf(bounds.position.z, bounds.end.z, 1.0 - margin)
-			)
-		)
+		var z_min: float = lerpf(bounds.position.z, bounds.end.z, margin)
+		var z_max: float = lerpf(bounds.position.z, bounds.end.z, 1.0 - margin)
+		if within.has_area():
+			x_min = maxf(x_min, lerpf(within.position.x, within.end.x, margin))
+			x_max = minf(x_max, lerpf(within.position.x, within.end.x, 1.0 - margin))
+			z_min = maxf(z_min, lerpf(within.position.y, within.end.y, margin))
+			z_max = minf(z_max, lerpf(within.position.y, within.end.y, 1.0 - margin))
+		var column := Vector3(randf_range(x_min, x_max), 0.0, randf_range(z_min, z_max))
 		var hit: Dictionary = ground_hit(column)
 		if hit.is_empty():
 			hit = _unbuilt_ground(column)

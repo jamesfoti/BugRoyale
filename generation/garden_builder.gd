@@ -155,6 +155,13 @@ const BEDS: Array[Dictionary] = [
 ## which colours flat ground by distance from the origin and turns a backyard to rock.
 @export var lawn_material: Material = preload("res://materials/garden_lawn.tres")
 @export var garden_seed: int = 11
+## The yard in world x/z. Empty: the whole terrain (the garden map). The backyard shares its
+## terrain with the house's crawlspace beside the yard.
+@export var region: Rect2 = Rect2()
+## The side of the yard the house itself stands on (0/1: -z/+z, 2/3: -x/+x; -1: none, a house
+## for scenery beyond the -x fence). No fence there, and play reaches on past it to the edge of
+## the dirt, under the house.
+@export_range(-1, 3, 1) var house_wall: int = -1
 
 var _terrain: OpenTerrain
 var _center: Vector3
@@ -205,9 +212,7 @@ func _fill_beds() -> void:
 		return
 	_terrain = terrain
 	_s = structure_scale
-	_center = terrain.global_position
-	_center.y = terrain.get_surface_datum_y()
-	_half = terrain.get_world_extents() * 0.5
+	_frame(terrain)
 	var solids: Array[Dictionary] = []
 	var footings: Array[Dictionary] = []
 	for bed: Dictionary in BEDS:
@@ -253,7 +258,22 @@ func _fill_beds() -> void:
 			)
 		)
 	solids.append_array(footings)
-	terrain.solids = solids
+	# Added to what is there: the house's crawlspace may share the terrain.
+	terrain.solids = terrain.solids + solids
+
+
+## The yard's centre (on the terrain's surface datum) and half its size: the region, or the
+## whole terrain.
+func _frame(terrain: OpenTerrain) -> void:
+	_center = terrain.global_position
+	_center.y = terrain.get_surface_datum_y()
+	_half = terrain.get_world_extents() * 0.5
+	if region.has_area():
+		var middle: Vector2 = region.get_center()
+		_center.x = middle.x
+		_center.z = middle.y
+		_half.x = region.size.x * 0.5
+		_half.z = region.size.y * 0.5
 
 
 ## Where a bed stands: its centre on the lowest dirt under its footprint, sunk a little, so
@@ -296,16 +316,29 @@ func get_play_bounds() -> AABB:
 	)
 	if terrain == null:
 		return AABB()
-	var half: Vector3 = terrain.get_world_extents() * 0.5
-	var inset: float = FENCE_INSET * structure_scale
-	var center: Vector3 = terrain.global_position
-	return AABB(
-		Vector3(center.x - half.x + inset, center.y - half.y - 100.0, center.z - half.z + inset),
-		Vector3(
-			(half.x - inset) * 2.0,
-			half.y * 2.0 + 200.0 + 3.2 * structure_scale,
-			(half.z - inset) * 2.0
+	var dirt_half: Vector3 = terrain.get_world_extents() * 0.5
+	var dirt_center: Vector3 = terrain.global_position
+	var yard: Rect2 = (
+		region
+		if region.has_area()
+		else Rect2(
+			dirt_center.x - dirt_half.x,
+			dirt_center.z - dirt_half.z,
+			dirt_half.x * 2.0,
+			dirt_half.z * 2.0
 		)
+	)
+	var inset: float = FENCE_INSET * structure_scale
+	var low := Vector2(yard.position.x + inset, yard.position.y + inset)
+	var high := Vector2(yard.end.x - inset, yard.end.y - inset)
+	if house_wall >= 0:
+		# With the house beside the yard, play reaches all the dirt (a metre in from its
+		# edge): the fence and the foundation walls keep bugs in.
+		low = Vector2(dirt_center.x - dirt_half.x + 1.0, dirt_center.z - dirt_half.z + 1.0)
+		high = Vector2(dirt_center.x + dirt_half.x - 1.0, dirt_center.z + dirt_half.z - 1.0)
+	return AABB(
+		Vector3(low.x, dirt_center.y - dirt_half.y - 100.0, low.y),
+		Vector3(high.x - low.x, dirt_half.y * 2.0 + 200.0 + 3.2 * structure_scale, high.y - low.y)
 	)
 
 
@@ -321,10 +354,8 @@ func build() -> void:
 		seed_value += randi() % 1000000
 	_rng.seed = seed_value
 	_s = structure_scale
-	var extents: Vector3 = _terrain.get_world_extents()
-	_center = _terrain.global_position
-	_center.y = _terrain.get_surface_datum_y()
-	_half = extents * 0.5
+	_frame(_terrain)
+	var extents: Vector3 = _half * 2.0
 	_plantings.clear()
 	_drawn_plants.clear()
 	_footprints.clear()
@@ -337,7 +368,8 @@ func build() -> void:
 		_build_bed(beds, BEDS[index], index + 1)
 	_commit_plantings()
 	_build_lawn()
-	_build_house()
+	if house_wall < 0:
+		_build_house()
 	_build_fence()
 	_build_trees()
 	_built = true
@@ -1230,7 +1262,7 @@ func _build_fence() -> void:
 	add_child(fence)
 	var height: float = 1.2 * _s
 	var post_radius: float = 0.03 * _s
-	var yard: AABB = get_play_bounds()
+	var yard: AABB = _fence_box()
 	var corners: Array[Vector3] = [
 		Vector3(yard.position.x, 0.0, yard.position.z),
 		Vector3(yard.end.x, 0.0, yard.position.z),
@@ -1238,7 +1270,11 @@ func _build_fence() -> void:
 		Vector3(yard.position.x, 0.0, yard.end.z),
 	]
 	var barrier_top: float = get_ceiling_y() + 2.0 * _s
+	# The runs go round -z, +x, +z, -x; none along the house.
+	var run_walls: Array[int] = [0, 3, 1, 2]
 	for run: int in corners.size():
+		if run_walls[run] == house_wall:
+			continue
 		var from: Vector3 = corners[run]
 		var to: Vector3 = corners[(run + 1) % corners.size()]
 		var along: Vector3 = to - from
@@ -1310,7 +1346,36 @@ func _build_fence() -> void:
 		barrier.position = Vector3(mid.x, (barrier_top + bottom) * 0.5, mid.z)
 		barrier.rotation = Vector3(0.0, yaw + PI * 0.5, 0.0)
 		fence.add_child(barrier)
-	_terrain.edit_bounds = yard
+	_terrain.edit_bounds = get_play_bounds()
+
+
+## The yard: open ground under the sky (MapInfo.open_area).
+func get_open_rect() -> Rect2:
+	var box: AABB = _fence_box()
+	return Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
+
+
+## Where the chain-link runs: the play bounds, or, with the house beside the yard, the yard
+## inset on its other three sides and meeting the house's wall on that one.
+func _fence_box() -> AABB:
+	var box: AABB = get_play_bounds()
+	if house_wall < 0 or not region.has_area():
+		return box
+	var inset: float = FENCE_INSET * structure_scale
+	var low := Vector2(region.position.x + inset, region.position.y + inset)
+	var high := Vector2(region.end.x - inset, region.end.y - inset)
+	match house_wall:
+		0:
+			low.y = region.position.y
+		1:
+			high.y = region.end.y
+		2:
+			low.x = region.position.x
+		3:
+			high.x = region.end.x
+	return AABB(
+		Vector3(low.x, box.position.y, low.y), Vector3(high.x - low.x, box.size.y, high.y - low.y)
+	)
 
 
 ## Big backyard trees beyond the fence: a trunk and a few canopy balls each.

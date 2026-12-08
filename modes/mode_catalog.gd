@@ -9,6 +9,16 @@ const MAPS: Dictionary = {
 	{"name": "Backyard Garden", "scene": "res://scenes/garden.tscn", "size": "large"},
 	"terrarium": {"name": "Terrarium", "scene": "res://scenes/terrarium.tscn", "size": "large"},
 	"crawlspace": {"name": "Crawlspace", "scene": "res://scenes/crawlspace.tscn", "size": "large"},
+	# Smaller cuts of the three for quicker matches: the same builders on a 320 m patch.
+	"garden_small":
+	{"name": "Garden Patch", "scene": "res://scenes/garden_small.tscn", "size": "small"},
+	"terrarium_small":
+	{"name": "Terrarium Tank", "scene": "res://scenes/terrarium_small.tscn", "size": "small"},
+	"crawlspace_small":
+	# Burrow's one world: the garden, the crawlspace under the house beside it, and (in the
+	{"name": "Crawlspace Corner", "scene": "res://scenes/crawlspace_small.tscn", "size": "small"},
+	# house) the terrarium, all one map.
+	"backyard": {"name": "The Backyard", "scene": "res://scenes/backyard.tscn", "size": "large"},
 }
 
 const SIZE_RANK: Dictionary = {"small": 0, "medium": 1, "large": 2}
@@ -25,7 +35,17 @@ const FORMATS: Dictionary = {
 	{"name": "Big Colony", "short": "24v24", "teams": 2, "team_size": 24, "map_size": "large"},
 }
 
-const ALL_MAPS: Array = ["battlefield", "terrarium", "crawlspace"]
+## The separate maps the match modes play on, the full size and the smaller cuts.
+const ALL_MAPS: Array = [
+	"battlefield",
+	"terrarium",
+	"crawlspace",
+	"garden_small",
+	"terrarium_small",
+	"crawlspace_small",
+]
+## Burrow's world.
+const BURROW_MAPS: Array = ["backyard"]
 const EVERY_FORMAT: Array = ["solo", "skirmish", "colony", "big_colony"]
 
 ## scene: the mode's scene, a single node carrying the mode script; its exported numbers
@@ -42,7 +62,7 @@ const MODES: Dictionary = {
 			+ "day, hold the burrow after dark. The map keeps it, saved as you go."
 		),
 		"scene": "res://modes/burrow.tscn",
-		"maps": ALL_MAPS,
+		"maps": BURROW_MAPS,
 		"persistent": true,
 	},
 	"hold_out":
