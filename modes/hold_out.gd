@@ -1,7 +1,10 @@
 extends GameMode
 ## Hold Out: a squad of four (humans plus AI squadmates) holds a spot against waves of whatever
-## the map has: hornets from the air, husks shambling in on the ground, and armed enemy ants from
-## the middle waves on, all arriving from marked approaches. Between waves the squad digs: a
+## the map has: hornets from the air and cockroaches underfoot from the first wave, husks and
+## trapdoor spiders from the second, and then every other bug of the Bestiary as the waves go
+## on (armed black ants, centipedes, moths, mantises, butterflies, beetles, termites, wasps),
+## each announced with what to watch for on its first wave, all arriving from marked
+## approaches. Between waves the squad digs: a
 ## carve pays out what it removed (the map's ground as dirt, stone below it, veins of sand, clay
 ## and gravel), and building with the pickaxe spends the stock, so the fort grows from the ground
 ## it stands on. The director's noise meter runs during the build; a loud squad gets rushed.
@@ -10,6 +13,9 @@ extends GameMode
 const SQUAD_TEAM: int = 0
 const ENEMY_TEAM: int = 99
 const PREY_GROUP: StringName = &"hold_out_squad"
+## The two kinds of enemy that are not in the Bestiary.
+const HORNET: StringName = &"hornet"
+const HUSK: StringName = &"husk"
 
 ## Tuned from the editor: open modes/hold_out.tscn and select the root. These are the
 ## defaults; the scene saves only what differs.
@@ -43,6 +49,8 @@ var approaches: Array[Vector3] = []
 var _fort_beacon: Beacon
 var _approach_beacons: Array[Beacon] = []
 var _enemies: Array[Fighter] = []
+## Fighter -> what it is (HUSK or a Bestiary kind), so a dead one goes back out as the same.
+var _enemy_kinds: Dictionary = {}
 
 # --- Deciding ---------------------------------------------------------------------------------
 
@@ -66,6 +74,8 @@ func _start_match() -> void:
 	add_child(director)
 	for member: Fighter in squad.members:
 		director.listen_to(member)
+		if member.is_human:
+			StatusEffects.on(member.body).afflicted.connect(_on_afflicted.bind(member))
 	director.listen_to_terrain()
 	director.horde_sent.connect(_on_rushed)
 	swarm = HordeDirector.make_flock(get_parent(), map, PREY_GROUP, ENEMY_TEAM, "Swarm")
@@ -140,7 +150,7 @@ func _start_wave() -> void:
 	_revive_fallen()
 	_show_markers(false)
 	var counts: Dictionary = _wave_counts(wave)
-	var hornets: int = int(counts["hornets"])
+	var hornets: int = int(counts.get(HORNET, 0))
 	for index: int in approaches.size():
 		var share: int = (
 			hornets / approaches.size() + (1 if index < hornets % approaches.size() else 0)
@@ -152,11 +162,20 @@ func _start_wave() -> void:
 	swarm.follow_targets = true
 	swarm.max_speed = minf(10.0 + wave * 0.5, 16.0)
 	swarm.attack_damage = 6.0 + wave * 1.0
-	for index: int in int(counts["husks"]):
-		_send_enemy(true, approaches[index % approaches.size()])
-	for index: int in int(counts["ants"]):
-		_send_enemy(false, approaches[index % approaches.size()])
-	announce("Wave %d" % wave, 2.5)
+	# The kinds take the approaches in turn, each starting where the last left off, so no
+	# approach gets one of everything and another nothing.
+	var sent: int = 0
+	for kind: StringName in counts:
+		if kind == HORNET:
+			continue
+		for _index: int in int(counts[kind]):
+			_send_enemy(kind, approaches[sent % approaches.size()])
+			sent += 1
+	var newcomers: Array[StringName] = Bestiary.new_on_wave(wave)
+	if newcomers.is_empty():
+		announce("Wave %d" % wave, 2.5)
+	else:
+		announce("Wave %d\nNew: %s" % [wave, Bestiary.describe(newcomers)], 5.0)
 
 
 func _end_wave() -> void:
@@ -165,43 +184,47 @@ func _end_wave() -> void:
 	_start_build(build_seconds)
 
 
-## Each wave brings more: hornets from the first, husks from the second, armed ants from the third.
+## What a wave brings, kind -> how many: hornets (a flock) and husks, which are this mode's
+## own, and every kind of the Bestiary whose schedule has started. Each wave brings more.
 func _wave_counts(wave_number: int) -> Dictionary:
-	return {
-		"hornets": mini(4 + wave_number * 3, 40),
-		"husks": mini(maxi(wave_number - 1, 0) * 2, 16),
-		"ants": mini(maxi(wave_number - 2, 0) * 2, 12),
-	}
+	var counts: Dictionary = {HORNET: mini(4 + wave_number * 2, 24)}
+	var husks: int = mini(maxi(wave_number - 1, 0), 8)
+	if husks > 0:
+		counts[HUSK] = husks
+	counts.merge(Bestiary.wave_counts(wave_number))
+	return counts
 
 
-## A husk or an armed ant at an approach, heading for the fort: a dead one from an earlier wave
-## is sent back out before a new body is made.
-func _send_enemy(husk: bool, approach: Vector3) -> void:
+## A husk or a bug of the Bestiary at an approach, heading for the fort: a dead one of its kind
+## from an earlier wave is sent back out before a new body is made.
+func _send_enemy(kind: StringName, approach: Vector3) -> void:
 	var spot: Vector3 = map.ground_point_near(approach, 1.0, 6.0, 1.2)
 	var enemy: Fighter = null
 	for candidate: Fighter in _enemies:
-		if not candidate.is_alive() and candidate.is_valid() and (candidate.brain.husk == husk):
+		if (
+			not candidate.is_alive()
+			and candidate.is_valid()
+			and _enemy_kinds.get(candidate, &"") == kind
+		):
 			enemy = candidate
 			break
-	if enemy == null:
-		var character: LoadingScreen.PlayerCharacter
-		var skin: String = ""
-		if husk:
-			var classes: Array = LoadingScreen.PlayerCharacter.values()
-			character = classes[randi() % classes.size()]
-		else:
-			character = LoadingScreen.PlayerCharacter.ANT_WARRIOR
-			skin = CharacterSkin.BLACK_ANT_BOT_SCENE_PATH
-		enemy = spawn_bot(character, ENEMY_TEAM, spot, skin)
+	if enemy != null:
+		enemy.respawn_at(spot)
+	elif kind == HUSK:
+		var classes: Array = LoadingScreen.PlayerCharacter.values()
+		enemy = spawn_bot(classes[randi() % classes.size()], ENEMY_TEAM, spot)
 		if enemy == null:
 			return
 		enemy.brain.target_group = &"fighter"
-		if husk:
-			enemy.brain.become_husk(ENEMY_TEAM, husk_speed)
-		_enemies.append(enemy)
+		enemy.brain.become_husk(ENEMY_TEAM, husk_speed)
+		enemy.brain.detection_range = 120.0
 	else:
-		enemy.respawn_at(spot)
-	enemy.brain.detection_range = 120.0
+		enemy = Bestiary.spawn(self, kind, ENEMY_TEAM, spot)
+		if enemy == null:
+			return
+	if not _enemy_kinds.has(enemy):
+		_enemies.append(enemy)
+		_enemy_kinds[enemy] = kind
 	enemy.brain.objective = fort
 	enemy.brain.objective_radius = 4.0
 	enemy.hold_fire(2.0)
@@ -211,6 +234,14 @@ func _revive_fallen() -> void:
 	for fighter: Fighter in squad.members:
 		if not fighter.is_alive():
 			fighter.respawn_at(_near_fort())
+
+
+## Venom or a web took hold of a human squad member: say so on that screen.
+func _on_afflicted(kind: StringName, fighter: Fighter) -> void:
+	if kind == StatusEffects.VENOM:
+		announce_to(fighter, "Venom! It wears off in a few seconds.", 2.5)
+	elif kind == StatusEffects.SLOW:
+		announce_to(fighter, "Webbed! You're slowed.", 2.5)
 
 
 ## The director filled its meter during the build: the wave comes now.

@@ -82,6 +82,10 @@ var _climbing: bool = false
 var _detached_time: float = 0.0
 var _last_move_direction: Vector3 = Vector3.ZERO
 var _flying: bool = false
+## A throw waiting for this step (INF for none), and whether the body is still in the air from
+## one: until it lands its legs steer nothing.
+var _launch: Vector3 = Vector3.INF
+var _tossed: bool = false
 ## How deep the feet are in the terrain's liquid this frame (below 0 out of it).
 var _water_depth: float = -INF
 var _wall_push_time: float = 0.0
@@ -104,6 +108,10 @@ func is_flying() -> bool:
 
 func get_surface_up() -> Vector3:
 	return _surface_up
+
+
+func launch(launch_velocity: Vector3) -> void:
+	_launch = launch_velocity
 
 
 func _ready() -> void:
@@ -147,6 +155,13 @@ func _physics_process(delta: float) -> void:
 	else:
 		_update_surface(delta, movement_direction)
 		_apply_movement(delta, movement_direction)
+		if _launch != Vector3.INF:
+			# Thrown: off any wall, and in the air with the throw's speed.
+			if _climbing:
+				_detach()
+			velocity = _launch
+			_tossed = true
+	_launch = Vector3.INF
 
 	if movement_direction.length_squared() > _MIN_DIR_LEN_SQ:
 		_last_move_direction = movement_direction
@@ -408,6 +423,12 @@ func _apply_movement(delta: float, movement_direction: Vector3) -> void:
 	# The input direction was read against the surface up from the start of the frame; keep it
 	# in the current surface plane so a wall that was just let go of cannot steer upward.
 	var along_surface: Vector3 = movement_direction.slide(up)
+	if _tossed:
+		# Thrown and still in the air: it goes where it was thrown. Landing ends it.
+		if is_on_floor() and vertical_speed <= 0.0:
+			_tossed = false
+		else:
+			along_surface = Vector3.ZERO
 	if along_surface.length_squared() > _MIN_DIR_LEN_SQ:
 		planar = along_surface.normalized() * move_speed
 	elif not is_on_floor():
@@ -708,6 +729,8 @@ func _apply_spawn(spawn_data: Dictionary, primary_focus: bool = false) -> void:
 	up_direction = Vector3.UP
 	_climbing = false
 	_flying = false
+	_tossed = false
+	_launch = Vector3.INF
 	_terrain_focus = false
 	_anim_state = ""
 	_last_position = Vector3.INF

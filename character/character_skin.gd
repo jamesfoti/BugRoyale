@@ -12,8 +12,10 @@ const DEFAULT_SKIN_SCENE_PATH: String = "res://character/ant/skins/soldier_ant.t
 const BLACK_ANT_BOT_SCENE_PATH: String = "res://character/ant/skins/little_black_ant_bot.tscn"
 ## Per class: skin scene, display name, role, description, and stats. max_health replaces the
 ## player's Damageable health; speed and jump multiply the controller's speed, run_speed and
-## jump_velocity; can_fly lets the class take off by jumping in mid-air. Models are built by
-## tools/blender/create_bugs.py. Add an entry per new class.
+## jump_velocity; can_fly lets the class take off by jumping in mid-air; armor is the share of
+## every hit the class takes (a beetle's shell). Models are built by
+## tools/blender/create_bugs.py. Add an entry per new class. What a class does as an enemy
+## (its bite, its ability, when it turns up) is in Bestiary.
 const CHARACTERS: Dictionary = {
 	LoadingScreen.PlayerCharacter.ANT_WARRIOR:
 	{
@@ -84,6 +86,111 @@ const CHARACTERS: Dictionary = {
 		"speed": 1.0,
 		"jump": 1.25,
 	},
+	LoadingScreen.PlayerCharacter.BEETLE:
+	{
+		"scene": "res://character/beetle/skins/rhinoceros_beetle.tscn",
+		"bot_scene": "res://character/beetle/skins/rhinoceros_beetle_bot.tscn",
+		"weapon": PlayerItems.Item.WEAPON_ROCKET_LAUNCHER,
+		"bot_weapon": {"damage": 30.0, "cooldown": 2.4, "range": 35.0, "spread_degrees": 3.0},
+		"name": "Rhinoceros Beetle",
+		"role": "Armored Bruiser",
+		"description":
+		(
+			"The slowest bug and the hardest to put down: its shell turns a third of every "
+			+ "hit. As an enemy it lowers its horn and charges, and what it rams goes flying."
+		),
+		"max_health": 190.0,
+		"speed": 0.8,
+		"jump": 0.8,
+		"armor": 0.65,
+	},
+	LoadingScreen.PlayerCharacter.MANTIS:
+	{
+		"scene": "res://character/mantis/skins/praying_mantis.tscn",
+		"bot_scene": "res://character/mantis/skins/praying_mantis_bot.tscn",
+		"weapon": PlayerItems.Item.WEAPON_AK,
+		"bot_weapon": {"damage": 7.0, "cooldown": 0.3, "range": 40.0, "spread_degrees": 3.0},
+		"name": "Praying Mantis",
+		"role": "Ambush Duelist",
+		"description":
+		(
+			"Long legs and the highest jump of any bug. As an enemy it waits dead still, "
+			+ "then leaps ten metres onto its prey and strikes hard on landing."
+		),
+		"max_health": 95.0,
+		"speed": 1.1,
+		"jump": 1.5,
+	},
+	LoadingScreen.PlayerCharacter.CENTIPEDE:
+	{
+		"scene": "res://character/centipede/skins/giant_centipede.tscn",
+		"bot_scene": "res://character/centipede/skins/giant_centipede_bot.tscn",
+		"weapon": PlayerItems.Item.WEAPON_PISTOL,
+		"bot_weapon": {"damage": 10.0, "cooldown": 0.32, "range": 28.0, "spread_degrees": 4.0},
+		"name": "Centipede",
+		"role": "Venomous Runner",
+		"description":
+		(
+			"The fastest thing on the ground. As an enemy it runs its prey down, and its "
+			+ "bite leaves venom that keeps hurting after it has let go."
+		),
+		"max_health": 85.0,
+		"speed": 1.35,
+		"jump": 0.9,
+	},
+	LoadingScreen.PlayerCharacter.COCKROACH:
+	{
+		"scene": "res://character/cockroach/skins/american_cockroach.tscn",
+		"bot_scene": "res://character/cockroach/skins/american_cockroach_bot.tscn",
+		"weapon": PlayerItems.Item.WEAPON_PISTOL,
+		"bot_weapon": {"damage": 10.0, "cooldown": 0.3, "range": 26.0, "spread_degrees": 4.5},
+		"name": "Cockroach",
+		"role": "Scavenger / Survivor",
+		"description":
+		(
+			"Quick, flat and stubborn. As an enemy it comes in numbers, scuttles off when "
+			+ "it is hurt and is whole again a few seconds later, so finish what you start."
+		),
+		"max_health": 80.0,
+		"speed": 1.3,
+		"jump": 1.0,
+	},
+	LoadingScreen.PlayerCharacter.BUTTERFLY:
+	{
+		"scene": "res://character/butterfly/skins/monarch_butterfly.tscn",
+		"bot_scene": "res://character/butterfly/skins/monarch_butterfly_bot.tscn",
+		"weapon": PlayerItems.Item.WEAPON_PISTOL,
+		"bot_weapon": {"damage": 10.0, "cooldown": 0.34, "range": 30.0, "spread_degrees": 4.0},
+		"name": "Butterfly",
+		"role": "Airborne Support",
+		"description":
+		(
+			"Flies, and breaks if you look at it hard. As an enemy it never attacks: it "
+			+ "flutters over the others and mends them, so it is the one to shoot first."
+		),
+		"max_health": 60.0,
+		"speed": 1.0,
+		"jump": 1.1,
+		"can_fly": true,
+	},
+	LoadingScreen.PlayerCharacter.MOTH:
+	{
+		"scene": "res://character/moth/skins/luna_moth.tscn",
+		"bot_scene": "res://character/moth/skins/luna_moth_bot.tscn",
+		"weapon": PlayerItems.Item.WEAPON_AK,
+		"bot_weapon": {"damage": 7.0, "cooldown": 0.3, "range": 38.0, "spread_degrees": 3.5},
+		"name": "Moth",
+		"role": "Night Flyer",
+		"description":
+		(
+			"Flies low and soft. As an enemy it goes for whoever carries a lit torch "
+			+ "before anyone else, and the dust off its wings chokes everything near it."
+		),
+		"max_health": 75.0,
+		"speed": 1.05,
+		"jump": 1.1,
+		"can_fly": true,
+	},
 }
 
 
@@ -125,7 +232,7 @@ static func description_for(character: LoadingScreen.PlayerCharacter) -> String:
 	return _entry(character).get("description", "")
 
 
-## Applies a class's health, speed and jump to a freshly spawned body (the selected class by
+## Applies a class's health, armor, speed and jump to a freshly spawned body (the selected class by
 ## default).
 static func apply_class_stats(
 	player: Node,
@@ -136,6 +243,8 @@ static func apply_class_stats(
 	if damageable != null and entry.has("max_health"):
 		damageable.max_health = entry["max_health"]
 		damageable.health = damageable.max_health
+	if damageable != null:
+		damageable.damage_scale = entry.get("armor", 1.0)
 	var speed_multiplier: float = entry.get("speed", 1.0)
 	var jump_multiplier: float = entry.get("jump", 1.0)
 	for property: String in ["speed", "run_speed"]:

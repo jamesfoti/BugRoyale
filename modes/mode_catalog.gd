@@ -50,8 +50,9 @@ const MODES: Dictionary = {
 		"name": "Hold Out",
 		"description":
 		(
-			"You and 3 AI squadmates hold a spot against waves of hornets, husks and enemy "
-			+ "ants. Between waves, dig: what you carve is what you build with."
+			"You and 3 AI squadmates hold a spot against waves of every bug on the map: "
+			+ "hornets, husks, spiders, beetles, mantises and more, each with a trick of its "
+			+ "own. Between waves, dig: what you carve is what you build with."
 		),
 		"scene": "res://modes/hold_out.tscn",
 		"maps": ALL_MAPS,

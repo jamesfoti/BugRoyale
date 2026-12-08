@@ -205,6 +205,13 @@ func _place_at(_position_on_map: Vector3) -> void:
 	pass
 
 
+## Throws the body: this velocity replaces its own for the step, and it has no say over where
+## it goes until it lands (a mantis's leap, whatever a beetle rams). Subclasses that move
+## implement it.
+func launch(_launch_velocity: Vector3) -> void:
+	pass
+
+
 ## Multiplies every movement speed the subclass exposes (a husk's shamble).
 func scale_speed(factor: float) -> void:
 	for property: String in [

@@ -3,7 +3,9 @@ extends FighterController
 ## AI pilot for a FighterBody: the bot stands in for another player on the same body a human
 ## would use, so it walks, climbs, animates and shoots exactly as a player does. It hunts the
 ## nearest enemy, keeps to its weapon's preferred range, strafes, and fires with its own cadence
-## and spread. Modes can make it follow a squad leader or hold an objective.
+## and spread. Modes can make it follow a squad leader or hold an objective. A bug of the
+## Bestiary also has what sets its kind apart (ability): a leap, a charge, a web, venom, a hide
+## that mends, a cloud of dust, or mending its own side; and the winged ones fly (flies).
 ## Bot shots never dig terrain or spawn impact effects (dozens of bots would wreck the map and
 ## the frame rate); the body's weapon is set up that way by the spawner.
 
@@ -16,6 +18,10 @@ const HUSK_WEAPON: Dictionary = {
 }
 ## How far behind the leader a bot that keeps up (runs_to_keep_up) breaks into a run.
 const KEEP_UP_DISTANCE: float = 10.0
+## Auras (a butterfly's mending, a moth's dust) act in pulses this far apart.
+const AURA_SECONDS: float = 0.5
+## A bite lands this much harder for this long after a leap or during a charge.
+const POUNCE_SECONDS: float = 1.5
 
 ## Group whose members this bot hunts: "fighter" (players and bots of other teams) or "bird".
 var target_group: StringName = &"fighter"
@@ -35,8 +41,24 @@ var husk: bool = false
 var detection_range: float = 70.0
 var map: MapInfo
 ## Cadence, range and spread of the class's gun as a bot fires it (CharacterSkin.bot_weapon_for);
-## the damage comes from the body's weapon like a player's shot.
+## the damage comes from the body's weapon like a player's shot. A melee weapon ("melee": true)
+## bites instead, and its bite may carry venom ("venom_per_second", "venom_seconds") and throw
+## what it hits ("knockback", metres a second).
 var weapon: Dictionary = {}
+## What sets this bug's kind apart (Bestiary); empty for a plain bot. Any of:
+## "lunge_range", "lunge_min", "lunge_speed", "lunge_hop", "lunge_cooldown": leaps at a target
+## in that band of distances; "charge_range", "charge_seconds", "charge_cooldown": breaks into a
+## run at one; "pounce_scale": its bite after either lands this much harder;
+## "web_range", "web_share", "web_seconds", "web_cooldown": slows a target it can see;
+## "regen_per_second", "regen_delay": mends itself once left alone that long;
+## "flee_seconds": scuttles off for that long when hurt;
+## "mend_per_second", "mend_radius": mends its own side round it, and "escort": keeps by them
+## instead of hunting; "dust_per_second", "dust_radius": hurts every enemy round it;
+## "light_drawn": goes for whoever carries a lit torch first.
+var ability: Dictionary = {}
+## Flies to its goal (a body whose class can fly), keeping this high over the ground.
+var flies: bool = false
+var fly_height: float = 3.5
 
 var _body: FighterBody
 var _damageable: Damageable
@@ -61,6 +83,19 @@ var _duct_network: DuctNetwork
 var _duct_network_checked: bool = false
 var _strafe_sign: float = 1.0
 var _strafe_timer: float = 0.0
+## Until the leap, charge or web is ready again.
+var _ability_cooldown: float = 0.0
+var _charge_left: float = 0.0
+var _pounce_left: float = 0.0
+## Scuttling away from where it was hurt, and until it may bolt again.
+var _flee_left: float = 0.0
+var _flee_cooldown: float = 0.0
+var _flee_from: Vector3 = Vector3.ZERO
+## Seconds since it was last hurt (a hide that mends waits for this).
+var _calm_seconds: float = 0.0
+var _aura_timer: float = 0.0
+## The one of its own side an escort keeps by.
+var _ward: Node3D
 
 
 func _ready() -> void:
@@ -69,6 +104,9 @@ func _ready() -> void:
 	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
 	# Spread the bots' target searches (and sight rays) over the frames, not all on one.
 	_retarget_timer = randf() * _RETARGET_SECONDS
+	_aura_timer = randf() * AURA_SECONDS
+	if _damageable != null:
+		_damageable.damaged.connect(_on_hurt)
 
 
 ## Stops the bot firing for a while (e.g. a royale's drop-in grace period).
@@ -79,7 +117,11 @@ func hold_fire(seconds: float) -> void:
 ## Forgets the last life's target and wander point.
 func on_respawn() -> void:
 	_target = null
+	_ward = null
 	_wander_point = Vector3.INF
+	_charge_left = 0.0
+	_pounce_left = 0.0
+	_flee_left = 0.0
 	_clear_route()
 
 
@@ -87,16 +129,21 @@ func on_respawn() -> void:
 ## fungus team at a fraction of its speed, drops its gun for a bite, and senses the clean from
 ## far off. Works on a bot that just died as well as a live one.
 func become_husk(fungus_team: int, speed_scale: float) -> void:
+	# The shamble is taken on once: a husk sent out again is no slower than it was.
+	if not husk:
+		_body.scale_speed(speed_scale)
 	husk = true
+	ability = {}
+	flies = false
 	_damageable.team = fungus_team
 	_body.set_in_play(true)
 	_damageable.revive()
 	weapon = HUSK_WEAPON
 	_body.apply_hand_item(PlayerItems.Item.NONE)
-	_body.scale_speed(speed_scale)
 	leader = null
 	detection_range = maxf(detection_range, 60.0)
 	_target = null
+	_ward = null
 	_wander_point = Vector3.INF
 	_clear_route()
 	# A moment of stillness as it gets back up.
@@ -120,10 +167,13 @@ func sample(body: CharacterBody3D, delta: float) -> FighterInput:
 	_wander_timer -= delta
 	_duct_cooldown -= delta
 	_watch_route_progress(delta)
+	_tick_ability(delta)
 	if _retarget_timer <= 0.0:
 		_retarget_timer = _RETARGET_SECONDS
 		var previous: Node3D = _target
 		_target = _find_target()
+		if bool(ability.get("escort", false)):
+			_ward = _find_ward()
 		_target_in_sight = _target != null and _can_see(_target)
 		if _target != previous:
 			_reaction_timer = _REACTION_SECONDS
@@ -139,7 +189,8 @@ func sample(body: CharacterBody3D, delta: float) -> FighterInput:
 	var to_goal: Vector3 = goal - position_now
 	var planar: Vector3 = to_goal.slide(up)
 	var move_direction: Vector3 = Vector3.ZERO
-	if to_goal.length() > 0.6:
+	# A flyer is over its goal, not at it: only the ground between them counts.
+	if (planar.length() if flies else to_goal.length()) > 0.6:
 		# Walk along the ground toward the goal (a goal straight overhead or underfoot projects
 		# to nothing on the ground, so any direction does).
 		if planar.length_squared() < 0.0001:
@@ -162,14 +213,20 @@ func sample(body: CharacterBody3D, delta: float) -> FighterInput:
 		input.move = Vector2(move_direction.dot(right), move_direction.dot(facing))
 	input.aiming = _target != null
 	input.run = (
-		runs_to_keep_up
-		and leader != null
-		and is_instance_valid(leader)
-		and position_now.distance_to(leader.global_position) > KEEP_UP_DISTANCE
+		_charge_left > 0.0
+		or _flee_left > 0.0
+		or (
+			runs_to_keep_up
+			and leader != null
+			and is_instance_valid(leader)
+			and position_now.distance_to(leader.global_position) > KEEP_UP_DISTANCE
+		)
 	)
 	# A wall in the way: hop. Only from the ground, so a flyer never takes off by accident.
 	input.jump_pressed = move_direction != Vector3.ZERO and body.is_on_floor() and body.is_on_wall()
+	_fly(input, body)
 
+	_try_ability(body, up)
 	_try_shoot(input, up)
 	return input
 
@@ -200,11 +257,195 @@ func _step_off_goal(perch: Node3D, position_now: Vector3, up: Vector3) -> Vector
 	return position_now + away.normalized() * 2.0
 
 
+# --- Abilities --------------------------------------------------------------------------------
+
+
+## The clocks of the ability, and what acts on its own: a hide that mends, and the auras.
+func _tick_ability(delta: float) -> void:
+	_ability_cooldown -= delta
+	_charge_left -= delta
+	_pounce_left -= delta
+	_flee_left -= delta
+	_flee_cooldown -= delta
+	_calm_seconds += delta
+	if ability.is_empty() or _damageable == null or not _damageable.is_alive():
+		return
+	var regen: float = float(ability.get("regen_per_second", 0.0))
+	if (
+		regen > 0.0
+		and _damageable.health < _damageable.max_health
+		and _calm_seconds >= float(ability.get("regen_delay", 2.0))
+	):
+		_damageable.heal(regen * delta)
+	_aura_timer -= delta
+	if _aura_timer > 0.0:
+		return
+	_aura_timer = AURA_SECONDS
+	var mend: float = float(ability.get("mend_per_second", 0.0))
+	var dust: float = float(ability.get("dust_per_second", 0.0))
+	if mend <= 0.0 and dust <= 0.0:
+		return
+	var mend_radius: float = float(ability.get("mend_radius", 6.0))
+	var dust_radius: float = float(ability.get("dust_radius", 3.5))
+	for node: Node in get_tree().get_nodes_in_group(FighterRegistry.FIGHTER_GROUP):
+		var other: FighterBody = node as FighterBody
+		if other == null or other == _body or not other.is_in_play():
+			continue
+		var health: Damageable = other.get_node_or_null("Damageable") as Damageable
+		if health == null or not health.is_alive():
+			continue
+		var distance: float = other.global_position.distance_to(_body.global_position)
+		if _is_ally(health):
+			if mend > 0.0 and distance <= mend_radius and health.health < health.max_health:
+				health.heal(mend * AURA_SECONDS)
+		elif dust > 0.0 and distance <= dust_radius:
+			health.apply_damage(dust * AURA_SECONDS, _body)
+
+
+func _is_ally(health: Damageable) -> bool:
+	return _damageable.team != Damageable.NO_TEAM and health.team == _damageable.team
+
+
+## What the bug does to a target it can see when the ability is ready: a web from range, a leap
+## from the middle distance, or a charge.
+func _try_ability(body: CharacterBody3D, up: Vector3) -> void:
+	if ability.is_empty() or _target == null or not _target_in_sight:
+		return
+	if _ability_cooldown > 0.0 or _reaction_timer > 0.0 or _cooldown > 1.0:
+		return
+	var to_target: Vector3 = _target.global_position - _body.global_position
+	var distance: float = to_target.length()
+	var effects: StatusEffects = StatusEffects.on(_target)
+	if ability.has("web_range") and effects != null and distance <= float(ability["web_range"]):
+		if not effects.is_slowed():
+			_ability_cooldown = float(ability.get("web_cooldown", 6.0)) * randf_range(0.9, 1.3)
+			effects.slow(
+				float(ability.get("web_share", 0.5)), float(ability.get("web_seconds", 3.0))
+			)
+			AbilityFx.strand(
+				_body.get_parent(),
+				_body.global_position + up * _EYE_HEIGHT,
+				_aim_point(_target),
+				Color(0.95, 0.95, 0.9, 0.9),
+				0.4
+			)
+			return
+	if (
+		ability.has("lunge_range")
+		and body.is_on_floor()
+		and distance <= float(ability["lunge_range"])
+		and distance >= float(ability.get("lunge_min", 3.5))
+	):
+		var flat: Vector3 = to_target.slide(up)
+		if flat.length_squared() > 0.01:
+			_ability_cooldown = float(ability.get("lunge_cooldown", 5.0)) * randf_range(0.9, 1.3)
+			_pounce_left = POUNCE_SECONDS
+			_body.launch(
+				(
+					flat.normalized() * float(ability.get("lunge_speed", 12.0))
+					+ up * float(ability.get("lunge_hop", 4.0))
+				)
+			)
+			return
+	if ability.has("charge_range") and distance <= float(ability["charge_range"]):
+		_ability_cooldown = float(ability.get("charge_cooldown", 7.0)) * randf_range(0.9, 1.3)
+		_charge_left = float(ability.get("charge_seconds", 2.5))
+		_pounce_left = _charge_left + 0.5
+
+
+func _on_hurt(_amount: float, source: Node) -> void:
+	_calm_seconds = 0.0
+	var seconds: float = float(ability.get("flee_seconds", 0.0))
+	if seconds <= 0.0 or _flee_cooldown > 0.0 or _body == null:
+		return
+	_flee_left = seconds
+	_flee_cooldown = seconds + 3.0
+	var from: Node3D = source as Node3D
+	_flee_from = (
+		from.global_position
+		if from != null and is_instance_valid(from) and from.is_inside_tree()
+		else _body.global_position - _body.global_basis.z
+	)
+
+
+## Takes off and keeps fly_height over the ground: a hop, a second press of jump in the air
+## (how a flying class takes off), then up or down toward the height, up over whatever stands
+## in the way, and level across a hole too deep to see the bottom of.
+func _fly(input: FighterInput, body: CharacterBody3D) -> void:
+	var flyer: GroundPlayer = body as GroundPlayer
+	if not flies or flyer == null or not flyer.can_fly:
+		return
+	if not flyer.is_flying():
+		input.jump_pressed = true
+		return
+	input.jump_pressed = false
+	if body.is_on_wall():
+		# A bank or a trunk in the way: over it.
+		input.jump_held = true
+		return
+	# No ground within reach is a hole (a sinkhole, a ravine): straight across, not down into it.
+	var ground: Dictionary = map.ground_below(body.global_position, fly_height + 8.0)
+	if ground.is_empty():
+		return
+	var height: float = body.global_position.y - float(ground.position.y)
+	input.jump_held = height < fly_height - 0.4
+	input.descend_held = height > fly_height + 0.6
+
+
+## The one of its own side an escort keeps by: the nearest, the hurt ones first (a missing
+## share of health counts as 20 m nearer). Other escorts do not count, or two would circle
+## each other.
+func _find_ward() -> Node3D:
+	var best: Node3D = null
+	var best_score: float = INF
+	for node: Node in get_tree().get_nodes_in_group(FighterRegistry.FIGHTER_GROUP):
+		var other: FighterBody = node as FighterBody
+		if other == null or other == _body or not other.is_in_play():
+			continue
+		var health: Damageable = other.get_node_or_null("Damageable") as Damageable
+		if health == null or not health.is_alive() or not _is_ally(health):
+			continue
+		var other_brain: BotBrain = other.controller as BotBrain
+		if other_brain != null and bool(other_brain.ability.get("escort", false)):
+			continue
+		var score: float = (
+			other.global_position.distance_to(_body.global_position)
+			- (1.0 - health.health / maxf(health.max_health, 1.0)) * 20.0
+		)
+		if score < best_score:
+			best_score = score
+			best = other
+	return best
+
+
+## Whoever of the enemy carries a lit torch, nearest first (a moth's first choice), within one
+## and a half times its usual range.
+func _nearest_torch_bearer() -> Node3D:
+	var best: Node3D = null
+	var best_distance: float = detection_range * 1.5
+	for node: Node in get_tree().get_nodes_in_group(FighterRegistry.FIGHTER_GROUP):
+		var other: FighterBody = node as FighterBody
+		if other == null or not _is_valid_target(other):
+			continue
+		var skin: CharacterSkin = other.get_skin()
+		if skin == null or not skin.is_torch_equipped():
+			continue
+		var distance: float = other.global_position.distance_to(_body.global_position)
+		if distance < best_distance:
+			best_distance = distance
+			best = other
+	return best
+
+
 # --- Targeting --------------------------------------------------------------------------------
 
 
 ## The nearest enemy in range, from the frame's shared registry (built once for every bot).
 func _find_target() -> Node3D:
+	if bool(ability.get("light_drawn", false)):
+		var lit: Node3D = _nearest_torch_bearer()
+		if lit != null:
+			return lit
 	var groups: Array[StringName] = [target_group]
 	if secondary_target_group != &"":
 		groups.append(secondary_target_group)
@@ -244,6 +485,17 @@ func _is_valid_target(candidate: Node3D) -> bool:
 
 func _choose_goal(up: Vector3) -> Vector3:
 	var position_now: Vector3 = _body.global_position
+	if _flee_left > 0.0:
+		# Hurt: straight away from where it came from.
+		var away: Vector3 = (position_now - _flee_from).slide(up)
+		if away.length_squared() < 0.01:
+			away = up.cross(Vector3.RIGHT if absf(up.x) < 0.9 else Vector3.FORWARD) * _strafe_sign
+		return position_now + away.normalized() * 8.0
+	if _ward != null and is_instance_valid(_ward) and _ward.is_inside_tree():
+		# An escort keeps over its own side whatever the enemy does.
+		if (_ward.global_position - position_now).slide(up).length() > 2.5:
+			return _ward.global_position
+		return position_now
 	if objective != Vector3.INF:
 		var target_close: bool = (
 			_target != null and position_now.distance_to(_target.global_position) < objective_focus
@@ -411,7 +663,13 @@ func _try_shoot(input: FighterInput, up: Vector3) -> void:
 		return
 	_cooldown = float(weapon.get("cooldown", 0.3)) * randf_range(0.9, 1.25)
 	if bool(weapon.get("melee", false)):
-		_apply_bite(_target, float(weapon.get("damage", 6.0)))
+		var damage: float = float(weapon.get("damage", 6.0))
+		if _pounce_left > 0.0:
+			# Landing a leap or a charge: the one bite hits harder.
+			damage *= float(ability.get("pounce_scale", 1.0))
+			_pounce_left = 0.0
+			_charge_left = 0.0
+		_apply_bite(_target, damage)
 		return
 	var direction: Vector3 = _spread(
 		(aim_point - eye).normalized(), float(weapon.get("spread_degrees", 3.0))
@@ -437,8 +695,20 @@ func _apply_bite(target: Node3D, damage: float) -> void:
 	if not is_instance_valid(target):
 		return
 	var health: Damageable = target.get_node_or_null("Damageable") as Damageable
-	if health != null:
-		health.apply_damage(damage, _body)
+	if health == null or not health.apply_damage(damage, _body):
+		return
+	var venom: float = float(weapon.get("venom_per_second", 0.0))
+	var effects: StatusEffects = StatusEffects.on(target) if venom > 0.0 else null
+	if effects != null:
+		effects.poison(venom, float(weapon.get("venom_seconds", 4.0)), _body)
+	var knockback: float = float(weapon.get("knockback", 0.0))
+	var victim: FighterBody = target as FighterBody
+	if knockback > 0.0 and victim != null and health.is_alive():
+		var up: Vector3 = map.up_at(victim.global_position)
+		var push: Vector3 = (victim.global_position - _body.global_position).slide(up)
+		if push.length_squared() < 0.01:
+			push = -_body.global_basis.z
+		victim.launch(push.normalized() * knockback + up * knockback * 0.5)
 
 
 func _cast(from: Vector3, to: Vector3) -> Dictionary:

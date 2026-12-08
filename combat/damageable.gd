@@ -16,6 +16,8 @@ const NO_TEAM: int = -1
 @export var max_health: float = 100.0
 @export var start_at_max: bool = true
 @export var team: int = NO_TEAM
+## Armor: the share of every hit that gets through (a beetle's shell takes 0.65 of each).
+@export var damage_scale: float = 1.0
 
 var health: float = 0.0
 ## Whatever dealt the most recent damage (used to credit kills).
@@ -39,6 +41,7 @@ func apply_damage(amount: float, source: Node = null) -> bool:
 		return false
 	if team != NO_TEAM and team_of(source) == team:
 		return false
+	amount *= damage_scale
 	health = maxf(health - amount, 0.0)
 	last_damage_source = source if is_instance_valid(source) else null
 	damaged.emit(amount, source)

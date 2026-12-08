@@ -17,7 +17,14 @@ the game in GDScript, the terrain's generation, meshing and build in a C++ exten
 Play
 ----
 
-- **Bugs:** Ant Warrior, Termite Soldier, Wasp (flies), Trapdoor Spider.
+- **Bugs:** Ant Warrior, Termite Soldier, Wasp (flies), Trapdoor Spider, Rhinoceros Beetle
+  (its shell turns a third of every hit), Praying Mantis, Centipede, Cockroach, Butterfly
+  (flies) and Moth (flies). All ten are playable; as enemies each has a trick of its own
+  (`ai/bestiary.gd`): the spider's web slows you, the beetle charges and rams you off your
+  feet, the mantis leaps ten metres and strikes hard on landing, the centipede's bite leaves
+  venom, the cockroach scuttles off when hurt and mends if left alone, the butterfly never
+  attacks but mends the bugs under it, and the moth goes for whoever carries a lit torch
+  while its wing dust chokes everything near it.
 - **Maps:** Backyard Garden, Crawlspace, Terrarium. All three are the same size (512 m
   across, a kilometre deep, dug at 1 m voxels in 16 m chunks), and every match's seed carves a new underworld into them
   (CaveCarver): worm tunnels from a few metres down, caverns from twenty, a few sinkholes
@@ -38,11 +45,16 @@ Play
   prey, under earth you dug she is safe and mends; dig by day and build with what you carve
   while you, and then the workers, forage crumbs, seeds and sugar to the entrance; the room
   you dig below ground caps how many the colony can be, a fallen worker is gone for good,
-  hornets hunt by day and by night, trapdoor spiders lurk among the food, hold the burrow
-  after dark against husks and raiding ants, and keep the queen alive, because the colony
+  hornets hunt by day and by night, trapdoor spiders and mantises lurk among the food with
+  butterflies mending them, hold the burrow after dark against husks, raiding ants,
+  cockroaches, centipedes, moths and, from the fourth night, a beetle, and keep the queen
+  alive, because the colony
   dies with her; the deeper you dig the darker it gets, so carry the torch;
   the map is saved as you go), Hold Out (you and 3 AI
-  squadmates against waves of hornets, husks and enemy ants) and Slayer (deathmatch, Solo,
+  squadmates against waves of every bug there is: hornets and cockroaches from the first
+  wave, husks and spiders from the second, then armed ants, centipedes, moths, mantises,
+  butterflies, beetles, termites and wasps, each announced with what to watch for on its
+  first wave) and Slayer (deathmatch, Solo,
   Skirmish 4v4, Colony 12v12 or Big Colony 24v24, bots filling every empty slot).
 - **Burrow saves as you go**, under `user://worlds`, and the world is there next time, with a
   Start over button on the map page to wipe it.
@@ -768,6 +780,12 @@ Tools
 -----
 
 Bug models are generated in Blender by `tools/blender/create_bugs.py`.
+
+Which bugs a co-op mode sends, and what each does, is one table: `ai/bestiary.gd`. An entry
+names the class, its bite or gun, its ability (`BotBrain.ability`), and its schedules: from
+which wave of Hold Out and how many, and on which days or nights of Burrow. A new enemy is
+a new entry there, and both modes get it. Burrow's **Prowler Scale** multiplies every number
+in its schedule (0 for none).
 
 Credits
 -------

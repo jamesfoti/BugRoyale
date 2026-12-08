@@ -9,6 +9,12 @@ enum PlayerCharacter {
 	TERMITE_SOLDIER,
 	WASP,
 	TRAPDOOR_SPIDER,
+	BEETLE,
+	MANTIS,
+	CENTIPEDE,
+	COCKROACH,
+	BUTTERFLY,
+	MOTH,
 }
 
 const DEFAULT_GAME_SCENE_PATH: String = "res://scenes/garden.tscn"

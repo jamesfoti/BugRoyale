@@ -1,6 +1,7 @@
 """
-Blender script: builds the stylized "centaur" bug species (ants and termites), rigs them, animates
-them, and exports GLBs.
+Blender script: builds the stylized "centaur" bug species (ants, termites, a wasp, a spider, a
+beetle, a mantis, a centipede, a cockroach, a butterfly and a moth), rigs them, animates them, and
+exports GLBs.
 
 Each bug stands on its four back legs (rear thorax + abdomen stay low) while the front thorax rises
 upright and the front pair of legs act as arms. Every body segment is rigidly bound to one bone,
@@ -47,7 +48,11 @@ PUPIL_COLOR = (0.01, 0.01, 0.012, 1.0)
 # Optional: family ("ant" default, or "termite"), torso_color, gaster_color, band_color (abdomen
 # stripes; else limb), head_proportions (x, y, z multipliers on the head shape), stinger,
 # head_grooves, nasus (cone "nose" instead of jaws), defense_droplet, jaw_color. Families "wasp" and
-# "spider" add wings, or eight eyes, fangs and a third pair of walking legs.
+# "spider" add wings, or eight eyes, fangs and a third pair of walking legs. "beetle", "mantis",
+# "centipede", "cockroach", "butterfly" and "moth" have body plans of their own (see PLAN_ANCHORS)
+# and a few more options: torso_scale (the upright thorax's girth), shell_color (wing covers and
+# neck shield), horn, proboscis, fuzz (a furry collar and chest), wing_color / wing_rim_color /
+# wing_spot_color (opaque scaled wings instead of clear ones) and wing_tails.
 # In-game overall size is set per skin scene (character/<family>/skins/<id>.tscn).
 SPECIES = {
 	"soldier_ant": {
@@ -131,6 +136,49 @@ SPECIES = {
 		"family": "spider", "chitin": (0.06, 0.035, 0.022), "gaster_color": (0.035, 0.025, 0.018),
 		"limb": (0.05, 0.032, 0.02), "jaw_color": (0.008, 0.006, 0.005),
 		"roughness": 0.28, "limb_thickness": 1.3,
+	},
+	"rhinoceros_beetle": {
+		# Armored bruiser: glossy dark-brown shell, a forked horn, thick legs and stubby antennae.
+		"family": "beetle", "chitin": (0.075, 0.035, 0.02), "limb": (0.035, 0.02, 0.014),
+		"shell_color": (0.11, 0.04, 0.018), "gaster_color": (0.05, 0.028, 0.018),
+		"jaw_color": (0.02, 0.012, 0.008), "roughness": 0.18, "limb_thickness": 1.45,
+		"torso_scale": 1.3, "head_scale": 0.95, "antenna_scale": 0.55, "mandible_scale": 0.6, "horn": True,
+	},
+	"praying_mantis": {
+		# Ambush hunter: leaf green, a triangular head with eyes on its corners, long legs and
+		# spiked grasping forearms.
+		"family": "mantis", "chitin": (0.2, 0.42, 0.06), "limb": (0.15, 0.33, 0.05),
+		"shell_color": (0.13, 0.36, 0.05), "gaster_color": (0.3, 0.46, 0.1), "band_color": (0.16, 0.3, 0.05),
+		"jaw_color": (0.3, 0.12, 0.04), "roughness": 0.4, "limb_thickness": 0.85, "torso_scale": 0.72,
+		"mandible_scale": 0.6, "antenna_scale": 1.1,
+	},
+	"giant_centipede": {
+		# Venomous runner: a long banded rust-red body on many yellow legs, with poison claws.
+		"family": "centipede", "chitin": (0.42, 0.07, 0.02), "limb": (0.7, 0.42, 0.06),
+		"gaster_color": (0.3, 0.06, 0.02), "band_color": (0.06, 0.02, 0.012), "jaw_color": (0.05, 0.015, 0.01),
+		"roughness": 0.26, "limb_thickness": 0.85, "torso_scale": 0.95, "mandible_scale": 1.25,
+		"antenna_scale": 1.25,
+	},
+	"american_cockroach": {
+		# Scavenger: flat, glossy red-brown, with a pale neck shield and whip antennae.
+		"family": "cockroach", "chitin": (0.2, 0.07, 0.025), "limb": (0.26, 0.1, 0.035),
+		"shell_color": (0.24, 0.085, 0.03), "torso_color": (0.3, 0.14, 0.05), "gaster_color": (0.14, 0.055, 0.022),
+		"roughness": 0.2, "head_scale": 0.9, "mandible_scale": 0.7, "antenna_scale": 1.0,
+	},
+	"monarch_butterfly": {
+		# Mender: black body with white dots, and big orange wings rimmed in black.
+		"family": "butterfly", "chitin": (0.02, 0.018, 0.018), "limb": (0.03, 0.026, 0.024),
+		"band_color": (0.75, 0.72, 0.65), "roughness": 0.5, "limb_thickness": 0.65, "torso_scale": 0.8,
+		"head_scale": 0.9, "mandible_scale": 0.3, "proboscis": True,
+		"wing_color": (0.9, 0.3, 0.02), "wing_rim_color": (0.015, 0.012, 0.01), "wing_spot_color": (0.9, 0.88, 0.8),
+	},
+	"luna_moth": {
+		# Night flyer: furry white body, feathered antennae, and pale green wings with eyespots
+		# and long tails.
+		"family": "moth", "chitin": (0.8, 0.78, 0.68), "limb": (0.45, 0.2, 0.22),
+		"gaster_color": (0.82, 0.8, 0.7), "roughness": 0.85, "limb_thickness": 0.7, "torso_scale": 1.05,
+		"head_scale": 0.9, "mandible_scale": 0.3, "fuzz": True, "wing_tails": True,
+		"wing_color": (0.42, 0.72, 0.4), "wing_rim_color": (0.4, 0.12, 0.2), "wing_spot_color": (0.85, 0.75, 0.2),
 	},
 }
 
@@ -289,6 +337,7 @@ def _mirror(point: tuple, side: float) -> tuple:
 # they cannot drift apart. Values are the soldier ant's; species scale parts around these anchors.
 
 BODY_CENTER = (0.0, 0.04, 0.4)
+BODY_RADII = (0.12, 0.16, 0.11)
 PETIOLE = (0.0, 0.2, 0.41)
 GASTER_CENTER = (0.0, 0.41, 0.47)
 GASTER_RADII = (0.19, 0.24, 0.18)
@@ -333,9 +382,26 @@ HAS_ANTENNAE = True
 HAS_WINGS = False
 EXTRA_EYES = False
 PEDIPALPS = False
+# Wings: "wasp" (two clear pairs swept back), "butterfly" (broad, held out and up) or "moth"
+# (a delta swept back over the abdomen); beats per flight cycle and how far a beat swings, in
+# degrees.
+WING_STYLE = "wasp"
+WING_BEATS = 8.0
+WING_SWING = 40.0
+# A hard shell over the abdomen's back (wing covers), a neck shield over the top of the thorax
+# (its radii, or None), tail feelers of this length, spines under the forearms, and side barbs
+# along the antennae.
+ELYTRA = False
+PRONOTUM = None
+PRONOTUM_CENTER = (0.0, -0.07, 0.84)
+CERCI = 0.0
+FOREARM_SPIKES = False
+ANTENNA_BARBS = False
 
-# Walking legs: (bone name part, hip, forward reach). Negative reach plants the foot ahead of the
-# hip, positive behind it. LEG_REACH widens the stance; LEG_KNEE_HEIGHT raises the knees.
+# Walking legs: (bone name part, hip, forward reach[, parent bone]). Negative reach plants the
+# foot ahead of the hip, positive behind it; legs hang off the "body" bone unless a parent is
+# given (a centipede's rear pairs ride its abdomen). LEG_REACH widens the stance;
+# LEG_KNEE_HEIGHT raises the knees.
 LEG_PAIRS = (("mid", HIP_MID, -1.0), ("hind", HIP_HIND, 1.0))
 LEG_REACH = 1.0
 LEG_KNEE_HEIGHT = 0.5
@@ -409,7 +475,143 @@ SPIDER_ANCHORS = {
 	"LEG_KNEE_HEIGHT": 0.6,
 }
 
-PLAN_ANCHORS = {"termite": TERMITE_ANCHORS, "wasp": WASP_ANCHORS, "spider": SPIDER_ANCHORS}
+# Rhinoceros beetle body plan: a broad domed abdomen under glossy wing covers, a big neck
+# shield, and a wide stance.
+BEETLE_ANCHORS = {
+	"BODY_RADII": (0.16, 0.18, 0.13),
+	"PETIOLE_RADII": (0.13, 0.09, 0.11),
+	"GASTER_CENTER": (0.0, 0.44, 0.5),
+	"GASTER_RADII": (0.25, 0.31, 0.2),
+	"GASTER_TILT": -10.0,
+	"GASTER_BAND_FRACTIONS": (),
+	"ELYTRA": True,
+	"PRONOTUM": (0.21, 0.17, 0.11),
+	"LEG_REACH": 1.1,
+	"LEG_KNEE_HEIGHT": 0.45,
+}
+
+# Praying mantis body plan: a wide triangular head with the eyes on its corners, a long thin
+# abdomen under folded wings, stilt legs and spined forearms.
+MANTIS_ANCHORS = {
+	"HEAD_RADII": (0.17, 0.11, 0.11),
+	"HEAD_TILT": 15.0,
+	"EYE_CENTER": (0.125, -0.25, 1.03),
+	"EYE_RADII": (0.055, 0.04, 0.065),
+	"PUPIL_CENTER": (0.13, -0.286, 1.03),
+	"PUPIL_RADII": (0.018, 0.01, 0.022),
+	"BROW_START": (0.07, -0.27, 1.095),
+	"BROW_END": (0.165, -0.23, 1.09),
+	"ANTENNA_ELBOW": (0.1, -0.3, 1.25),
+	"ANTENNA_TIP": (0.17, -0.4, 1.42),
+	"PETIOLE_RADII": (0.06, 0.08, 0.055),
+	"GASTER_CENTER": (0.0, 0.56, 0.46),
+	"GASTER_RADII": (0.1, 0.4, 0.09),
+	"GASTER_TILT": -10.0,
+	"GASTER_BAND_FRACTIONS": (-0.5, -0.2, 0.1, 0.4, 0.7),
+	"GASTER_BAND_THICKNESS": 0.012,
+	"ELYTRA": True,
+	"FOREARM_SPIKES": True,
+	"LEG_REACH": 1.3,
+	"LEG_KNEE_HEIGHT": 0.68,
+}
+
+# Centipede body plan: a flat head with wide poison claws, and a long banded trunk trailing
+# behind on five pairs of legs, ending in two tail feelers.
+CENTIPEDE_ANCHORS = {
+	"HEAD_RADII": (0.16, 0.15, 0.1),
+	"MANDIBLE_BASE": (0.09, -0.26, 0.91),
+	"MANDIBLE_BEND": (0.14, -0.37, 0.88),
+	"MANDIBLE_TIP": (0.03, -0.44, 0.87),
+	"ANTENNA_ELBOW": (0.14, -0.36, 1.2),
+	"ANTENNA_TIP": (0.26, -0.5, 1.26),
+	"PETIOLE_RADII": (0.11, 0.1, 0.09),
+	"GASTER_CENTER": (0.0, 0.72, 0.36),
+	"GASTER_RADII": (0.13, 0.5, 0.1),
+	"GASTER_TILT": -3.0,
+	"GASTER_BAND_FRACTIONS": (-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8),
+	"GASTER_BAND_THICKNESS": 0.02,
+	"CERCI": 0.3,
+	"LEG_PAIRS": (
+		("fore", (0.09, -0.05, 0.37), -1.2),
+		("mid", (0.1, 0.1, 0.37), -0.3),
+		("hind", (0.1, 0.42, 0.36), 0.2, "gaster"),
+		("rear", (0.1, 0.72, 0.35), 0.6, "gaster"),
+		("tail", (0.09, 1.0, 0.35), 1.2, "gaster"),
+	),
+	"LEG_REACH": 0.95,
+	"LEG_KNEE_HEIGHT": 0.42,
+}
+
+# Cockroach body plan: a small tucked head under a flat neck shield, a broad flat abdomen under
+# leathery wing covers, whip antennae and two short tail feelers.
+COCKROACH_ANCHORS = {
+	"HEAD_CENTER": (0.0, -0.2, 0.95),
+	"HEAD_RADII": (0.13, 0.12, 0.12),
+	"ANTENNA_ELBOW": (0.17, -0.38, 1.3),
+	"ANTENNA_TIP": (0.34, -0.3, 1.62),
+	"PETIOLE_RADII": (0.12, 0.1, 0.08),
+	"GASTER_CENTER": (0.0, 0.48, 0.42),
+	"GASTER_RADII": (0.23, 0.36, 0.11),
+	"GASTER_TILT": -5.0,
+	"GASTER_BAND_FRACTIONS": (),
+	"ELYTRA": True,
+	"PRONOTUM": (0.2, 0.15, 0.06),
+	"PRONOTUM_CENTER": (0.0, -0.1, 0.86),
+	"CERCI": 0.16,
+	"LEG_REACH": 1.15,
+	"LEG_KNEE_HEIGHT": 0.4,
+}
+
+# Butterfly body plan: a slim body, straight clubbed antennae, and broad wings held out and up
+# that beat slowly.
+BUTTERFLY_ANCHORS = {
+	"ANTENNA_ELBOW": (0.09, -0.3, 1.23),
+	"ANTENNA_TIP": (0.15, -0.36, 1.38),
+	"PETIOLE_RADII": (0.05, 0.06, 0.05),
+	"GASTER_CENTER": (0.0, 0.45, 0.47),
+	"GASTER_RADII": (0.09, 0.27, 0.085),
+	"GASTER_TILT": -16.0,
+	"GASTER_BAND_FRACTIONS": (-0.6, -0.3, 0.0, 0.3, 0.6),
+	"GASTER_BAND_THICKNESS": 0.012,
+	"EYE_RADII": (0.054, 0.033, 0.064),
+	"HAS_WINGS": True,
+	"WING_STYLE": "butterfly",
+	"WING_BEATS": 2.0,
+	"WING_SWING": 55.0,
+	"WING_BASE": (0.05, -0.07, 0.78),
+	"WING_TIP": (0.6, -0.1, 0.95),
+}
+
+# Moth body plan: a plump furry body, feathered antennae, and a delta of wings swept back over
+# the abdomen.
+MOTH_ANCHORS = {
+	"ANTENNA_ELBOW": (0.1, -0.31, 1.2),
+	"ANTENNA_TIP": (0.19, -0.36, 1.31),
+	"ANTENNA_BARBS": True,
+	"PETIOLE_RADII": (0.09, 0.08, 0.08),
+	"GASTER_CENTER": (0.0, 0.42, 0.46),
+	"GASTER_RADII": (0.15, 0.25, 0.14),
+	"GASTER_TILT": -14.0,
+	"GASTER_BAND_FRACTIONS": (),
+	"HAS_WINGS": True,
+	"WING_STYLE": "moth",
+	"WING_BEATS": 4.0,
+	"WING_SWING": 45.0,
+	"WING_BASE": (0.06, -0.06, 0.78),
+	"WING_TIP": (0.5, 0.3, 0.84),
+}
+
+PLAN_ANCHORS = {
+	"termite": TERMITE_ANCHORS,
+	"wasp": WASP_ANCHORS,
+	"spider": SPIDER_ANCHORS,
+	"beetle": BEETLE_ANCHORS,
+	"mantis": MANTIS_ANCHORS,
+	"centipede": CENTIPEDE_ANCHORS,
+	"cockroach": COCKROACH_ANCHORS,
+	"butterfly": BUTTERFLY_ANCHORS,
+	"moth": MOTH_ANCHORS,
+}
 # Ant values of every anchor any plan overrides, so each build starts from the ant plan.
 ANT_ANCHORS = {name: globals()[name] for plan in PLAN_ANCHORS.values() for name in plan}
 
@@ -458,6 +660,42 @@ def _gaster_point(axial: float) -> Vector:
 	return Vector(_gaster_center()) + axis * axial
 
 
+def _wing_panel(
+	builder: AntBuilder, side: float, length: float, width: float, sweep: float, lift: float,
+	thickness: float, material: bpy.types.Material, along: float = 0.5, size: float = 1.0,
+) -> None:
+	"""A flat oval on a wing, hinged at the wing's base: `length` out from the body and `width`
+	across, swept back by `sweep` degrees and raised by `lift`. `along` (0 base, 1 tip) and `size`
+	place a smaller oval (a spot) on the same plane."""
+	turn = _euler_quat((0.0, -lift * side, sweep * side))
+	center = Vector(_mirror(WING_BASE, side)) + turn @ Vector((side * length * along, 0.0, 0.0))
+	builder.ellipsoid(
+		tuple(center), (length * 0.5 * size, width * 0.5 * size, thickness), "wing." + ("R" if side > 0 else "L"),
+		material, rotation=(0.0, -lift * side, sweep * side), segments=20, rings=8,
+	)
+
+
+def _build_scaled_wings(builder: AntBuilder, mats: dict, side: float) -> None:
+	"""A butterfly's or a moth's wings: a fore and a hind panel each side, a darker rim showing
+	round each, and a spot near each tip."""
+	if WING_STYLE == "butterfly":
+		panels = ((0.74, 0.46, -18.0, 26.0), (0.56, 0.48, 40.0, 20.0))
+	else:
+		panels = ((0.8, 0.44, 28.0, 18.0), (0.56, 0.46, 62.0, 10.0))
+	for length, width, sweep, lift in panels:
+		_wing_panel(builder, side, length * 1.05, width * 1.08, sweep, lift, 0.004, mats["wing_rim"])
+		_wing_panel(builder, side, length, width, sweep, lift, 0.008, mats["wing"])
+		_wing_panel(builder, side, length, width, sweep, lift, 0.011, mats["wing_spot"], along=0.7, size=0.2)
+	if _param("wing_tails", False):
+		# A luna moth's hind wings trail off into long twisted tails.
+		length, _width, sweep, lift = panels[1]
+		turn = _euler_quat((0.0, -lift * side, sweep * side))
+		root = Vector(_mirror(WING_BASE, side))
+		start = root + turn @ Vector((side * length * 0.9, 0.0, 0.0))
+		end = root + turn @ Vector((side * length * 1.75, 0.06, 0.0))
+		builder.segment(tuple(start), tuple(end), 0.03, 0.012, "wing." + ("R" if side > 0 else "L"), mats["wing"])
+
+
 def _build_mesh(builder: AntBuilder, mats: dict) -> None:
 	chitin = mats["chitin"]
 	limb = mats["limb"]
@@ -466,6 +704,7 @@ def _build_mesh(builder: AntBuilder, mats: dict) -> None:
 	head_size = _param("head_scale")
 	jaw_size = head_size * _param("mandible_scale")
 	thickness = _param("limb_thickness")
+	torso_size = _param("torso_scale")
 	antenna_thickness = head_size * thickness
 	gaster_radii = _gaster_radii()
 
@@ -473,7 +712,7 @@ def _build_mesh(builder: AntBuilder, mats: dict) -> None:
 	jaw_mat = mats["jaw"]
 
 	# Rear thorax (carries the four walking legs), waist and abdomen.
-	builder.ellipsoid(BODY_CENTER, (0.12, 0.16, 0.11), "body", torso_mat)
+	builder.ellipsoid(BODY_CENTER, BODY_RADII, "body", torso_mat)
 	builder.ellipsoid(PETIOLE, PETIOLE_RADII, "body", torso_mat)
 	builder.ellipsoid(_gaster_center(), gaster_radii, "gaster", gaster_mat, rotation=(GASTER_TILT, 0.0, 0.0))
 	# Darker bands hugging the abdomen's curve give a segmented look.
@@ -493,9 +732,43 @@ def _build_mesh(builder: AntBuilder, mats: dict) -> None:
 			0.05, 0.005, "gaster", band_mat,
 		)
 
+	gaster_up = _euler_quat((GASTER_TILT, 0.0, 0.0)) @ Vector((0.0, 0.0, 1.0))
+	if ELYTRA:
+		# Wing covers: a hard shell over the abdomen's back, with a seam down the middle.
+		lift = 0.035 * _param("gaster_scale")
+		builder.ellipsoid(
+			tuple(_gaster_point(0.0) + gaster_up * lift),
+			(gaster_radii[0] * 1.05, gaster_radii[1] * 1.03, gaster_radii[2]),
+			"gaster", mats["shell"], rotation=(GASTER_TILT, 0.0, 0.0),
+		)
+		seam = [
+			tuple(
+				_gaster_point(fraction * gaster_radii[1])
+				+ gaster_up * (lift + gaster_radii[2] * math.sqrt(1.0 - fraction ** 2))
+			)
+			for fraction in (-0.8, -0.4, 0.0, 0.4, 0.8)
+		]
+		for start, end in zip(seam, seam[1:]):
+			builder.segment(start, end, 0.008, 0.008, "gaster", limb)
+	if CERCI > 0.0:
+		# Tail feelers splaying back from the abdomen's tip.
+		for side in (1.0, -1.0):
+			start = _gaster_point(gaster_radii[1] * 0.9) + Vector((0.05 * side, 0.0, 0.0))
+			end = _gaster_point(gaster_radii[1] * 0.9 + CERCI) + Vector((0.16 * side, 0.0, 0.04))
+			builder.segment(tuple(start), tuple(end), 0.022 * thickness, 0.007 * thickness, "gaster", limb)
+
 	# Upright front thorax ("torso") with a rounded chest.
-	builder.segment(TORSO_BASE, TORSO_TOP, 0.1, 0.095, "torso", torso_mat)
-	builder.ellipsoid((0.0, -0.1, 0.62), (0.12, 0.11, 0.16), "torso", torso_mat, rotation=(8.0, 0.0, 0.0))
+	builder.segment(TORSO_BASE, TORSO_TOP, 0.1 * torso_size, 0.095 * torso_size, "torso", torso_mat)
+	builder.ellipsoid(
+		(0.0, -0.1, 0.62), (0.12 * torso_size, 0.11 * torso_size, 0.16), "torso", torso_mat, rotation=(8.0, 0.0, 0.0)
+	)
+	if PRONOTUM is not None:
+		# Neck shield over the top of the thorax.
+		builder.ellipsoid(PRONOTUM_CENTER, PRONOTUM, "torso", mats["shell"], rotation=(-25.0, 0.0, 0.0))
+	if _param("fuzz", False):
+		# A moth's fur: a thick collar round the neck and a deep chest.
+		builder.ellipsoid((0.0, -0.12, 0.8), (0.14, 0.13, 0.09), "torso", torso_mat)
+		builder.ellipsoid((0.0, -0.1, 0.66), (0.15, 0.14, 0.15), "torso", torso_mat)
 
 	# Neck and head.
 	builder.ellipsoid(NECK, (0.05, 0.05, 0.05), "head", limb)
@@ -517,6 +790,18 @@ def _build_mesh(builder: AntBuilder, mats: dict) -> None:
 		nozzle_base = _head((0.0, -0.41, 1.0))
 		nozzle_tip = _head((0.0, -0.6, 0.985))
 		builder.segment(nozzle_base, nozzle_tip, 0.06 * head_size, 0.014 * head_size, "head", chitin)
+	if _param("horn", False):
+		# Rhinoceros beetle: a horn curving up from the front of the head, forked at the tip.
+		horn_base, horn_bend, horn_top = (_head(p) for p in ((0.0, -0.3, 1.0), (0.0, -0.48, 1.16), (0.0, -0.45, 1.36)))
+		builder.segment(horn_base, horn_bend, 0.045 * head_size, 0.035 * head_size, "head", jaw_mat)
+		builder.segment(horn_bend, horn_top, 0.035 * head_size, 0.024 * head_size, "head", jaw_mat)
+		for side in (1.0, -1.0):
+			builder.segment(horn_top, _head((0.07 * side, -0.47, 1.45)), 0.024 * head_size, 0.01 * head_size, "head", jaw_mat)
+	if _param("proboscis", False):
+		# Butterfly: a drinking tube curled under the face.
+		curl = [_head(p) for p in ((0.0, -0.3, 0.91), (0.0, -0.37, 0.86), (0.0, -0.36, 0.8), (0.0, -0.31, 0.8), (0.0, -0.3, 0.84))]
+		for start, end in zip(curl, curl[1:]):
+			builder.segment(start, end, 0.012 * head_size, 0.01 * head_size, "head", limb)
 	if _param("defense_droplet", False):
 		# Formosan soldiers ooze white defensive fluid from a gland on top of the head.
 		builder.ellipsoid(_head((0.0, -0.33, 1.105)), (0.032 * head_size,) * 3, "head", mats["eye_white"])
@@ -554,7 +839,9 @@ def _build_mesh(builder: AntBuilder, mats: dict) -> None:
 			palp_base, palp_bend, palp_tip = palp
 			builder.segment(palp_base, palp_bend, 0.024 * thickness, 0.019 * thickness, "head", limb)
 			builder.segment(palp_bend, palp_tip, 0.019 * thickness, 0.014 * thickness, "head", limb)
-		if HAS_WINGS:
+		if HAS_WINGS and WING_STYLE != "wasp":
+			_build_scaled_wings(builder, mats, side)
+		elif HAS_WINGS:
 			# Forewing and hindwing hinge on the thorax's back and lie swept back over the abdomen.
 			wing = "wing." + suffix
 			builder.ellipsoid(
@@ -577,6 +864,18 @@ def _build_mesh(builder: AntBuilder, mats: dict) -> None:
 					for bead in range(1, beads):
 						point = start_v.lerp(end_v, bead / beads)
 						builder.ellipsoid(tuple(point), (0.018 * antenna_thickness,) * 3, bone, limb, segments=12, rings=6)
+			if ANTENNA_BARBS:
+				# Feathered antennae: a comb of barbs down both sides.
+				for start, end, bone in ((a_base, a_elbow, "antenna1." + suffix), (a_elbow, a_tip, "antenna2." + suffix)):
+					start_v, end_v = Vector(start), Vector(end)
+					for barb in range(1, 6):
+						point = start_v.lerp(end_v, barb / 6.0)
+						reach = 0.05 * head_size * (1.0 - 0.1 * barb)
+						for across in (1.0, -1.0):
+							builder.segment(
+								tuple(point), tuple(point + Vector((across * reach, -0.01, 0.0))),
+								0.007, 0.004, bone, limb, round_ends=False,
+							)
 
 		# Arms (front legs), bent forward in front of the chest to hold weapons.
 		shoulder = _mirror(SHOULDER, side)
@@ -584,7 +883,16 @@ def _build_mesh(builder: AntBuilder, mats: dict) -> None:
 		wrist = _mirror(WRIST, side)
 		builder.ellipsoid(shoulder, (0.055 * thickness,) * 3, "DEF-upper_arm." + suffix, torso_mat)
 		builder.segment(shoulder, elbow, 0.046 * thickness, 0.038 * thickness, "DEF-upper_arm." + suffix, limb)
-		builder.segment(elbow, wrist, 0.038 * thickness, 0.032 * thickness, "DEF-forearm." + suffix, limb)
+		forearm = 1.6 if FOREARM_SPIKES else 1.0
+		builder.segment(elbow, wrist, 0.038 * thickness * forearm, 0.032 * thickness * forearm, "DEF-forearm." + suffix, limb)
+		if FOREARM_SPIKES:
+			# A mantis's grasping forearm: a row of spines along its underside.
+			for step in range(1, 6):
+				point = Vector(elbow).lerp(Vector(wrist), step / 6.0)
+				builder.segment(
+					tuple(point), tuple(point + Vector((0.0, -0.03, -0.085))), 0.014, 0.003,
+					"DEF-forearm." + suffix, jaw_mat, round_ends=False,
+				)
 		# Two-claw hand.
 		hand = "DEF-hand." + suffix
 		builder.ellipsoid(wrist, (0.04 * thickness, 0.04 * thickness, 0.034 * thickness), hand, limb)
@@ -592,7 +900,7 @@ def _build_mesh(builder: AntBuilder, mats: dict) -> None:
 		builder.segment(wrist, (0.155 * side, -0.37, 0.575), 0.018 * thickness, 0.008 * thickness, hand, limb)
 
 		# Four walking legs.
-		for name, hip, forward in LEG_PAIRS:
+		for name, hip, forward in (pair[:3] for pair in LEG_PAIRS):
 			hip_p, knee, ankle, toe = (_mirror(p, side) for p in _leg_points(hip, forward))
 			builder.segment(hip_p, knee, 0.042 * thickness, 0.033 * thickness, "thigh_%s.%s" % (name, suffix), limb)
 			builder.segment(knee, ankle, 0.033 * thickness, 0.019 * thickness, "shin_%s.%s" % (name, suffix), limb)
@@ -636,9 +944,10 @@ def _build_armature() -> bpy.types.Object:
 		add("DEF-upper_arm." + s, _mirror(SHOULDER, side), _mirror(ELBOW, side), "torso")
 		add("DEF-forearm." + s, _mirror(ELBOW, side), _mirror(WRIST, side), "DEF-upper_arm." + s, True)
 		add("DEF-hand." + s, _mirror(WRIST, side), _mirror(HAND_TIP, side), "DEF-forearm." + s, True)
-		for name, hip, forward in LEG_PAIRS:
+		for pair in LEG_PAIRS:
+			name, hip, forward = pair[:3]
 			hip_p, knee, ankle, toe = (_mirror(p, side) for p in _leg_points(hip, forward))
-			add("thigh_%s.%s" % (name, s), hip_p, knee, "body")
+			add("thigh_%s.%s" % (name, s), hip_p, knee, pair[3] if len(pair) > 3 else "body")
 			add("shin_%s.%s" % (name, s), knee, ankle, "thigh_%s.%s" % (name, s), True)
 			add("foot_%s.%s" % (name, s), ankle, toe, "shin_%s.%s" % (name, s), True)
 
@@ -694,7 +1003,8 @@ def _legs() -> list:
 	"""(bone suffix, side, gait phase offset) per walking leg. Alternating legs share a phase, giving
 	a diagonal trot with two leg pairs and the classic insect tripod with three."""
 	legs = []
-	for pair_index, (name, _hip, _reach) in enumerate(LEG_PAIRS):
+	for pair_index, pair in enumerate(LEG_PAIRS):
+		name = pair[0]
 		for side, suffix in ((1.0, "R"), (-1.0, "L")):
 			offset = 0.0 if (pair_index + (0 if side > 0 else 1)) % 2 == 0 else 0.5
 			legs.append(("%s.%s" % (name, suffix), side, offset))
@@ -733,6 +1043,13 @@ def _pose_arms(keyer: PoseKeyer, swing: float, raise_degrees: float = 0.0) -> No
 		)
 
 
+def _wing_beat(t: float, beats: float, swing: float) -> float:
+	"""A wing beat's angle at time t, for a wasp's `beats` a cycle and `swing` degrees: a body
+	plan with slower, wider wings (WING_BEATS, WING_SWING) scales both, in whole beats so the
+	cycle still loops."""
+	return swing * (WING_SWING / 40.0) * math.sin(t * math.tau * max(1, round(beats * WING_BEATS / 8.0)))
+
+
 def _pose_wings(keyer: PoseKeyer, raise_degrees: float) -> None:
 	"""Wing beat: raises both wings about the body's long axis (no-op for wingless bugs)."""
 	for side, s in ((1.0, "R"), (-1.0, "L")):
@@ -766,7 +1083,7 @@ def _build_animations(rig: bpy.types.Object) -> None:
 		keyer.rotate("head", _axis_rotation("Z", 6.0 * math.sin(t * math.tau * 0.5 + 0.6)))
 		_pose_antennae(keyer, 6.0 * math.sin(t * math.tau * 2.0), 4.0 * breath)
 		_pose_arms(keyer, 3.0 * breath)
-		_pose_wings(keyer, 8.0 * math.sin(t * math.tau * 8.0))
+		_pose_wings(keyer, _wing_beat(t, 8.0, 8.0))
 		_pose_legs(keyer, 0.0, 0.0, 0.0, 0.0)
 
 	def walk(keyer: PoseKeyer, t: float) -> None:
@@ -777,7 +1094,7 @@ def _build_animations(rig: bpy.types.Object) -> None:
 		keyer.rotate("torso", _axis_rotation("X", 5.0) @ _axis_rotation("Z", -3.0 * math.sin(t * math.tau)))
 		_pose_antennae(keyer, 4.0 * math.sin(t * math.tau), 6.0 * bob)
 		_pose_arms(keyer, 14.0 * math.sin(t * math.tau))
-		_pose_wings(keyer, 4.0 * math.sin(t * math.tau * 4.0))
+		_pose_wings(keyer, _wing_beat(t, 4.0, 4.0))
 		_pose_legs(keyer, t, 22.0, 26.0, 18.0)
 
 	def run(keyer: PoseKeyer, t: float) -> None:
@@ -789,7 +1106,7 @@ def _build_animations(rig: bpy.types.Object) -> None:
 		keyer.rotate("head", _axis_rotation("X", -10.0))
 		_pose_antennae(keyer, 3.0 * math.sin(t * math.tau), -12.0 + 8.0 * bob)
 		_pose_arms(keyer, 28.0 * math.sin(t * math.tau), 10.0)
-		_pose_wings(keyer, 5.0 + 12.0 * math.sin(t * math.tau * 3.0))
+		_pose_wings(keyer, 5.0 + _wing_beat(t, 3.0, 12.0))
 		_pose_legs(keyer, t, 32.0, 38.0, 26.0)
 
 	def jump(keyer: PoseKeyer, t: float) -> None:
@@ -801,7 +1118,7 @@ def _build_animations(rig: bpy.types.Object) -> None:
 		keyer.rotate("gaster", _axis_rotation("X", -10.0 * air))
 		_pose_antennae(keyer, 0.0, -20.0 * air)
 		_pose_arms(keyer, -35.0 * air, 40.0 * air)
-		_pose_wings(keyer, 15.0 + 30.0 * math.sin(t * math.tau * 3.0))
+		_pose_wings(keyer, 15.0 + _wing_beat(t, 3.0, 30.0))
 		for suffix, side, _offset in _legs():
 			lift = -12.0 * crouch + 30.0 * air
 			keyer.rotate("thigh_" + suffix, _axis_rotation("Y", -lift * side))
@@ -813,7 +1130,7 @@ def _build_animations(rig: bpy.types.Object) -> None:
 		keyer.rotate("gaster", _axis_rotation("X", -14.0 + 3.0 * flail))
 		_pose_antennae(keyer, 10.0 * flail, -25.0)
 		_pose_arms(keyer, -30.0 + 12.0 * flail, 55.0)
-		_pose_wings(keyer, 15.0 + 35.0 * math.sin(t * math.tau * 4.0))
+		_pose_wings(keyer, 15.0 + _wing_beat(t, 4.0, 35.0))
 		for suffix, side, offset in _legs():
 			wiggle = math.sin((t + offset) * math.tau)
 			keyer.rotate(
@@ -834,7 +1151,7 @@ def _build_animations(rig: bpy.types.Object) -> None:
 			dangle = 6.0 * math.sin((t + offset) * math.tau * 2.0)
 			keyer.rotate("thigh_" + suffix, _axis_rotation("Y", -(34.0 + dangle) * side))
 			keyer.rotate("shin_" + suffix, _axis_rotation("Y", 38.0 * side))
-		_pose_wings(keyer, 20.0 + 40.0 * math.sin(t * math.tau * 8.0))
+		_pose_wings(keyer, 20.0 + _wing_beat(t, 8.0, 40.0))
 
 	if HAS_WINGS:
 		_make_action(rig, "fly", 24, fly)
@@ -990,6 +1307,15 @@ def _build_species(species_id: str, preview_dir: str, drone: bool = False, lod: 
 	materials["gaster"] = materials["chitin"]
 	if "gaster_color" in _species:
 		materials["gaster"] = _make_material("Gaster", _param("gaster_color") + (1.0,), roughness, 0.6)
+	# Wing covers and neck shield (beetles, roaches, mantises).
+	materials["shell"] = materials["chitin"]
+	if "shell_color" in _species:
+		materials["shell"] = _make_material("Shell", _param("shell_color") + (1.0,), roughness, 0.7)
+	# Scaled wings (butterflies, moths) are opaque and coloured, with a rim and spots.
+	if "wing_color" in _species:
+		materials["wing"] = _make_material("Wing", _param("wing_color") + (1.0,), 0.7, 0.3)
+		materials["wing_rim"] = _make_material("WingRim", _param("wing_rim_color", _param("limb")) + (1.0,), 0.7, 0.3)
+		materials["wing_spot"] = _make_material("WingSpot", _param("wing_spot_color", (0.9, 0.9, 0.85)) + (1.0,), 0.6, 0.3)
 
 	builder = AntBuilder()
 	_build_mesh(builder, materials)

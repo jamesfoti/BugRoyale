@@ -21,7 +21,11 @@ extends GameMode
 ## besides: husks (bugs the fungus took) shambling for the burrow, and from the second night a
 ## raiding party of black ants from a rival colony, all gone at dawn. Days have their own danger:
 ## trapdoor spiders lurk where the food lies, more of them as the days
-## pass, and strike at whatever comes near, gone to ground at dusk. A worker that falls is gone for
+## pass, and strike at whatever comes near, gone to ground at dusk. The other bugs of the map
+## (Bestiary) keep their own hours once the colony is founded: by day mantises lurk among the
+## food and leap at what comes near, with butterflies over the lurkers mending them; after dark
+## cockroaches and centipedes come for the burrow, moths go for whoever carries a lit torch,
+## and from the fourth night a beetle rams its way in. A worker that falls is gone for
 ## good, and its food lies where it fell; you are back at the burrow after a few seconds. The burrow
 ## is saved to disk with the ground it stands in (WorldSave) and is there, as left, next time. If
 ## the queen dies the colony is over.
@@ -94,6 +98,11 @@ const EGG_FOOTING: float = 0.5
 @export var spider_bite_damage: float = 18.0
 @export var spider_bite_cooldown: float = 1.5
 @export var spider_bite_range: float = 2.5
+@export_group("Prowlers")
+## The other bugs of the map (mantises and butterflies by day; cockroaches, centipedes, moths
+## and beetles by night): which come when, and how many, is the Bestiary's schedule; this
+## multiplies every number in it (0 for none).
+@export_range(0.0, 4.0, 0.05) var prowler_scale: float = 1.0
 @export_group("Colony")
 ## The colony: the food the queen's egg must have to hatch at dawn, how many workers it has
 ## room for before any digging, and a worker's share of a soldier's pace. The rest is the
@@ -157,6 +166,7 @@ var husks_left: int = 0
 var hornets_left: int = 0
 var raiders_left: int = 0
 var spiders_left: int = 0
+var prowlers_left: int = 0
 ## The queen as the host last saw her, for the snapshot, the status line and the save: where
 ## she is (before the founding: wherever her egg is; after: the spot it was set down on), her
 ## state, her health, whether somebody carries the egg and how many workers are up.
@@ -176,6 +186,8 @@ var _workers: Array[Fighter] = []
 var _husks: Array[Fighter] = []
 var _raiders: Array[Fighter] = []
 var _spiders: Array[Fighter] = []
+## The Bestiary's bugs, alive and spent, by kind (kind -> Array[Fighter]).
+var _prowlers: Dictionary = {}
 ## Fighter -> seconds until it is back at the burrow.
 var _respawn_timers: Dictionary = {}
 var _home_beacon: Beacon
@@ -279,6 +291,10 @@ func _start_match() -> void:
 	else:
 		director.hasten_lull(first_hornets_seconds)
 		_send_day_spiders()
+	if founded:
+		_send_prowlers(cycle.is_night())
+	for dweller: Fighter in _dwellers:
+		StatusEffects.on(dweller.body).afflicted.connect(_on_afflicted.bind(dweller))
 	if _restored and founded:
 		announce(
 			(
@@ -326,6 +342,9 @@ func _update_match(delta: float) -> void:
 	husks_left = _count_alive(_husks)
 	raiders_left = _count_alive(_raiders)
 	spiders_left = _count_alive(_spiders)
+	prowlers_left = 0
+	for kind: StringName in _prowlers:
+		prowlers_left += _count_alive(_prowlers[kind])
 	hornets_left = director.horde_flock().alive_count()
 	_autosave_left -= delta
 	if _autosave_left <= 0.0:
@@ -536,6 +555,7 @@ func _found(spot: Vector3) -> void:
 		# The day's spiders were round the egg: they dig in round the entrance instead.
 		_retire(_spiders)
 		_send_day_spiders()
+	_send_prowlers(cycle.is_night())
 	announce(
 		(
 			"The colony starts here. Bring the egg %d food and the queen hatches at dawn."
@@ -863,6 +883,8 @@ func _on_dusk() -> void:
 	for _index: int in mini(2 + nights * 2, max_husks):
 		_send_husk()
 	_retire(_spiders)
+	_retire_prowlers()
+	_send_prowlers(true)
 	if nights + 1 >= raiders_from_night:
 		var party: int = mini(
 			raider_base + raider_growth * (nights + 1 - raiders_from_night), raider_max
@@ -885,6 +907,7 @@ func _on_dawn() -> void:
 		if husk.is_alive():
 			husk.health.apply_damage(husk.health.max_health * 10.0)
 	_retire(_raiders)
+	_retire_prowlers()
 	announce("Dawn. Night %d survived; the husks crumble in the light." % nights, 4.0)
 	director.hasten_lull(first_hornets_seconds)
 	_scatter_food()
@@ -892,6 +915,7 @@ func _on_dawn() -> void:
 	if founded:
 		_hatch()
 		_dawn_on_the_egg()
+		_send_prowlers(false)
 	save_world()
 
 
@@ -998,6 +1022,81 @@ func _send_spider() -> void:
 	spider.brain.objective_focus = spider_detection
 
 
+## The Bestiary's bugs for this day or night set out, once the colony is founded: the raiders
+## of a night from one far point together, the lurkers of a day each to a spot among the food.
+## The first time a kind comes, the colony is told what it does.
+func _send_prowlers(night: bool) -> void:
+	if not founded or prowler_scale <= 0.0:
+		return
+	var counts: Dictionary = Bestiary.burrow_counts(nights + 1, night, prowler_scale)
+	if counts.is_empty():
+		return
+	var from: Vector3 = _far_point()
+	var newcomers: Array[StringName] = []
+	for kind: StringName in counts:
+		if not _prowlers.has(kind):
+			newcomers.append(kind)
+		for _index: int in int(counts[kind]):
+			_send_prowler(kind, from)
+	if not newcomers.is_empty():
+		announce(
+			"%s: %s." % ["Out tonight" if night else "Out today", Bestiary.describe(newcomers)], 5.0
+		)
+
+
+## One bug of a Bestiary kind in its Burrow role; a dead one of its kind is sent back out
+## before a new body is made.
+func _send_prowler(kind: StringName, from: Vector3) -> void:
+	var schedule: Dictionary = Bestiary.KINDS[kind]["burrow"]
+	var role: StringName = schedule.get("role", &"raid")
+	var spot: Vector3 = (
+		map.ground_point_near(home, food_min_distance, forage_radius(), 1.2)
+		if role == &"lurk"
+		else map.ground_point_near(from, 0.0, 6.0, 1.2)
+	)
+	if not _prowlers.has(kind):
+		var fresh: Array[Fighter] = []
+		_prowlers[kind] = fresh
+	var pool: Array[Fighter] = _prowlers[kind]
+	var prowler: Fighter = _retired_one(pool)
+	if prowler == null:
+		prowler = Bestiary.spawn(self, kind, ENEMY_TEAM, spot)
+		if prowler == null:
+			return
+		pool.append(prowler)
+	else:
+		prowler.respawn_at(spot)
+	match role:
+		&"lurk":
+			# Sits at its spot and strikes at what comes near, as the spiders do.
+			var reach: float = float(schedule.get("lurk_detection", 10.0))
+			prowler.brain.detection_range = reach
+			prowler.brain.objective = spot
+			prowler.brain.objective_radius = 1.5
+			prowler.brain.objective_focus = reach
+		&"raid":
+			prowler.brain.objective = home
+			prowler.brain.objective_radius = 5.0
+		_:
+			# An escort finds its own side and keeps by it.
+			prowler.brain.objective = Vector3.INF
+	prowler.hold_fire(2.0)
+
+
+func _retire_prowlers() -> void:
+	for kind: StringName in _prowlers:
+		var pool: Array[Fighter] = _prowlers[kind]
+		_retire(pool)
+
+
+## Venom or a web took hold of a dweller: say so on that screen.
+func _on_afflicted(kind: StringName, fighter: Fighter) -> void:
+	if kind == StatusEffects.VENOM:
+		announce_to(fighter, "Venom! It wears off in a few seconds.", 2.5)
+	elif kind == StatusEffects.SLOW:
+		announce_to(fighter, "Webbed! You're slowed.", 2.5)
+
+
 ## A dead body in a pool, ready to be sent out again (null when every one is up).
 func _retired_one(pool: Array[Fighter]) -> Fighter:
 	for candidate: Fighter in pool:
@@ -1092,6 +1191,8 @@ func _colony_status_text() -> String:
 		var enemies: String = "Husks %d  ·  Hornets %d" % [husks_left, hornets_left]
 		if raiders_left > 0:
 			enemies += "  ·  Raiders %d" % raiders_left
+		if prowlers_left > 0:
+			enemies += "  ·  Prowlers %d" % prowlers_left
 		return (
 			"Night %d  ·  %s to dawn  ·  %s  ·  %s  ·  %s  ·  Deaths %d"
 			% [nights + 1, change, enemies, _brood_text(), workers_text, deaths]
@@ -1101,6 +1202,8 @@ func _colony_status_text() -> String:
 		day_text += "  ·  Hornets %d" % hornets_left
 	if spiders_left > 0:
 		day_text += "  ·  Spiders %d" % spiders_left
+	if prowlers_left > 0:
+		day_text += "  ·  Prowlers %d" % prowlers_left
 	return (
 		"%s  ·  %s  ·  %s  ·  %s  ·  Deaths %d"
 		% [day_text, _brood_text(), stock.text(), workers_text, deaths]
@@ -1142,6 +1245,7 @@ func _snapshot_state() -> Dictionary:
 		"hornets_left": hornets_left,
 		"raiders_left": raiders_left,
 		"spiders_left": spiders_left,
+		"prowlers_left": prowlers_left,
 		"queen_position": queen_position,
 		"queen_state": queen_state,
 		"queen_health": queen_health,
@@ -1169,6 +1273,7 @@ func _apply_state(state: Dictionary) -> void:
 	hornets_left = int(state.get("hornets_left", hornets_left))
 	raiders_left = int(state.get("raiders_left", raiders_left))
 	spiders_left = int(state.get("spiders_left", spiders_left))
+	prowlers_left = int(state.get("prowlers_left", prowlers_left))
 	queen_position = state.get("queen_position", queen_position)
 	queen_state = int(state.get("queen_state", queen_state))
 	queen_health = float(state.get("queen_health", queen_health))
