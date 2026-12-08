@@ -1,6 +1,6 @@
 class_name PlayerItemMenu
 extends VBoxContainer
-## Popup list of hand items; selection activates torch or pickaxe / terrain edit.
+## Popup list of hand items; selection activates torch, pickaxe / terrain edit or the bucket.
 
 signal item_selected(item: PlayerItems.Item)
 ## The player picked what the pickaxe builds with; emitted just before item_selected(PICKAXE_ADD).
@@ -14,6 +14,10 @@ var _add_material: TerrainMaterials.Kind = TerrainMaterials.Kind.NATURAL
 var _brush_shape: TerrainBrush.Shape = TerrainBrush.Shape.SPHERE
 var _block_size: int = 2
 var _shape_button: Button
+## The bucket's two rows (scoop, pour), after the brush shape; they show what it holds.
+var _scoop_button: Button
+var _pour_button: Button
+var _bucket_text: String = "empty"
 var _weapon_buttons: Dictionary = {}
 ## TerrainMaterials.Kind -> its "Pickaxe — add" button (NATURAL is the scene's PickaxeAddButton).
 var _material_buttons: Dictionary = {}
@@ -99,6 +103,19 @@ func set_block_size(size: int) -> void:
 	_refresh_shape_button()
 
 
+## What the bucket holds, for its rows ("water 12/24 m³", "empty"); TerrainBrush calls it.
+func set_bucket_text(text: String) -> void:
+	_bucket_text = text
+	_refresh_bucket_buttons()
+
+
+func _refresh_bucket_buttons() -> void:
+	if _scoop_button == null:
+		return
+	_scoop_button.text = "Bucket — scoop liquid (%s)" % _bucket_text
+	_pour_button.text = "Bucket — pour it out (%s)" % _bucket_text
+
+
 func _on_shape_pressed() -> void:
 	if _brush_shape == TerrainBrush.Shape.SPHERE:
 		_brush_shape = TerrainBrush.Shape.BLOCK
@@ -159,6 +176,9 @@ func _refresh_buttons() -> void:
 	for weapon_item: PlayerItems.Item in _weapon_buttons.keys():
 		var weapon_button: Button = _weapon_buttons[weapon_item] as Button
 		_reset_button_style(weapon_button, _active_item == weapon_item)
+	if _scoop_button != null:
+		_reset_button_style(_scoop_button, _active_item == PlayerItems.Item.BUCKET_SCOOP)
+		_reset_button_style(_pour_button, _active_item == PlayerItems.Item.BUCKET_POUR)
 
 
 ## One "Pickaxe — add <material>" row per placed material, after the plain add-terrain button,
@@ -201,10 +221,29 @@ func _build_material_buttons() -> void:
 	# The shape toggle stays open so the player can flip it and pick a material in one visit.
 	_shape_button = Button.new()
 	_shape_button.focus_mode = Control.FOCUS_NONE
+	# Its text is long: it wraps rather than widening the menu past its panel.
+	_shape_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_shape_button.custom_minimum_size = Vector2(0.0, 52.0)
 	_shape_button.pressed.connect(_on_shape_pressed)
 	buttons.add_child(_shape_button)
 	buttons.move_child(_shape_button, insert_index)
 	_refresh_shape_button()
+	insert_index += 1
+	for item: PlayerItems.Item in [PlayerItems.Item.BUCKET_SCOOP, PlayerItems.Item.BUCKET_POUR]:
+		var bucket_button: Button = Button.new()
+		bucket_button.focus_mode = Control.FOCUS_NONE
+		# What it holds makes the row long: it wraps rather than running out of the menu.
+		bucket_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		bucket_button.custom_minimum_size = Vector2(0.0, 52.0)
+		bucket_button.pressed.connect(_select.bind(item))
+		buttons.add_child(bucket_button)
+		buttons.move_child(bucket_button, insert_index)
+		insert_index += 1
+		if item == PlayerItems.Item.BUCKET_SCOOP:
+			_scoop_button = bucket_button
+		else:
+			_pour_button = bucket_button
+	_refresh_bucket_buttons()
 
 
 func _build_weapon_buttons() -> void:

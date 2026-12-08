@@ -157,6 +157,7 @@ public:
 	double liquid_depth_at(const Vector3 &p_world_position) const;
 	int liquid_kind_at(const Vector3 &p_world_position) const;
 	double add_liquid(const Vector3 &p_world_position, double p_volume, int p_kind);
+	Dictionary take_liquid(const Vector3 &p_world_position, double p_radius, double p_volume, int p_kind);
 	static double fighter_clearance() { return FIGHTER_CLEARANCE; }
 
 	// --- Internals the scripts and tests reach ---

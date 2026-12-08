@@ -1,7 +1,9 @@
 extends GutTest
 ## The terrain's liquids in play, on a small wet map with a lake: a LiquidSource pours its volume
 ## into it, LiquidHazards hurts in sewage and not in water, a body whose head is under the lake
-## runs out of breath (Breath), and MapInfo counts a point under it as under water.
+## runs out of breath (Breath), and MapInfo counts a point under it as under water; a bucket
+## (TerrainBrush) scoops the lake up to its brim, one liquid only, and pours it out elsewhere with
+## nothing lost.
 
 const SEED: int = 43
 
@@ -55,6 +57,43 @@ func test_a_source_pours_its_volume_into_the_lake() -> void:
 	await wait_physics_frames(60)
 	assert_almost_eq(source.poured if is_instance_valid(source) else 40.0, 40.0, 0.5, "all of it")
 	assert_almost_eq(world.get_liquids().get_total_volume() - before, 40.0, 1.0, "into the lake")
+
+
+func test_a_bucket_scoops_the_lake_and_pours_it_out_elsewhere() -> void:
+	var world: OpenTerrain = _world()
+	var deepest: Dictionary = _deepest(world)
+	var liquids: TerrainLiquids = world.get_liquids()
+	var before: float = liquids.get_total_volume()
+	var bed: Vector3 = deepest.bed
+	assert_eq(
+		float(world.take_liquid(bed, 1.5, 1.0, TerrainLiquids.KIND_SEWAGE)["volume"]),
+		0.0,
+		"a lake of water gives no sewage"
+	)
+	var brush := TerrainBrush.new()
+	autofree(brush)
+	brush._terrain = world
+	for stroke: int in 60:
+		brush.scoop(bed, 1.0)
+	assert_almost_eq(brush.bucket_volume, TerrainBrush.BUCKET_CAPACITY, 0.01, "full to the brim")
+	assert_eq(brush.bucket_kind, TerrainLiquids.KIND_WATER, "of water")
+	assert_eq(brush.scoop(bed, 1.0), 0.0, "and no more")
+	assert_almost_eq(
+		liquids.get_total_volume(), before - brush.bucket_volume, 0.05, "out of the lake"
+	)
+	assert_string_contains(brush.bucket_text(), "water 24/24")
+	var dry: Vector3 = Vector3.INF
+	for x: int in range(-56, 57, 8):
+		var spot := Vector3(x, 0.0, -56.0)
+		if world._get_bake_density().lakes.level_at(spot.x, spot.z) == -INF:
+			dry = Vector3(x, world.get_surface_height_at(spot) + 1.5, -56.0)
+			break
+	assert_ne(dry, Vector3.INF, "somewhere dry to pour it")
+	for stroke: int in 60:
+		brush.pour(dry, 1.0)
+	assert_eq(brush.bucket_volume, 0.0, "poured out")
+	assert_eq(brush.bucket_kind, TerrainLiquids.KIND_NONE, "empty, it takes any liquid again")
+	assert_almost_eq(liquids.get_total_volume(), before, 0.05, "nothing lost")
 
 
 func test_sewage_hurts_and_water_does_not() -> void:

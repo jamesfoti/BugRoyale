@@ -1868,6 +1868,16 @@ double ChunkedTerrainWorld::add_liquid(const Vector3 &p_world_position, double p
 	return liquids->add_liquid(p_world_position, p_volume, p_kind);
 }
 
+Dictionary ChunkedTerrainWorld::take_liquid(const Vector3 &p_world_position, double p_radius, double p_volume, int p_kind) {
+	if (liquids == nullptr) {
+		Dictionary nothing;
+		nothing["volume"] = 0.0;
+		nothing["kind"] = TerrainLiquids::KIND_NONE;
+		return nothing;
+	}
+	return liquids->take_liquid(p_world_position, p_radius, p_volume, p_kind);
+}
+
 void ChunkedTerrainWorld::set_liquids_enabled(bool p_value) {
 	if (liquids_enabled == p_value) {
 		return;
@@ -2014,6 +2024,8 @@ void ChunkedTerrainWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("liquid_depth_at", "world_position"), &ChunkedTerrainWorld::liquid_depth_at);
 	ClassDB::bind_method(D_METHOD("liquid_kind_at", "world_position"), &ChunkedTerrainWorld::liquid_kind_at);
 	ClassDB::bind_method(D_METHOD("add_liquid", "world_position", "volume", "kind"), &ChunkedTerrainWorld::add_liquid);
+	ClassDB::bind_method(D_METHOD("take_liquid", "world_position", "radius", "volume", "kind"),
+			&ChunkedTerrainWorld::take_liquid, DEFVAL(0));
 
 	ClassDB::bind_method(D_METHOD("_make_settings_snapshot"), &ChunkedTerrainWorld::_make_settings_snapshot);
 	ClassDB::bind_method(D_METHOD("_make_thread_settings_snapshot"), &ChunkedTerrainWorld::_make_thread_settings_snapshot);

@@ -719,6 +719,62 @@ double TerrainLiquids::add_liquid(const Vector3 &p_world_position, double p_volu
 	return (double)(wanted_mass - remaining) * cell_volume;
 }
 
+Dictionary TerrainLiquids::take_liquid(const Vector3 &p_world_position, double p_radius, double p_volume, int p_kind) {
+	Dictionary result;
+	result["volume"] = 0.0;
+	result["kind"] = KIND_NONE;
+	if (cells <= 0 || p_volume <= 0.0 || p_kind < KIND_NONE || p_kind >= KIND_COUNT) {
+		return result;
+	}
+	Vector3i center = cell_of(p_world_position);
+	Vector3i top;
+	if (find_surface(p_world_position, top)) {
+		center = top;
+	}
+	int reach = MAX(1, (int)Math::ceil(p_radius / step_size));
+	double cell_volume = step_size * step_size * step_size;
+	float wanted = (float)(p_volume / cell_volume);
+	float taken = 0.0f;
+	int kind = p_kind;
+	// The top layer first, so the surface goes down rather than a hole opening under it.
+	for (int offset_y = reach; offset_y >= -reach && taken < wanted; offset_y--) {
+		for (int offset_z = -reach; offset_z <= reach && taken < wanted; offset_z++) {
+			for (int offset_x = -reach; offset_x <= reach && taken < wanted; offset_x++) {
+				if (offset_x * offset_x + offset_y * offset_y + offset_z * offset_z > reach * reach) {
+					continue;
+				}
+				Vector3i cell = center + Vector3i(offset_x, offset_y, offset_z);
+				LiquidChunk *chunk = nullptr;
+				int index = 0;
+				if (resolve(cell, chunk, index) != CELL_OPEN || !chunk->is_wet() || chunk->mass[index] <= 0.0f) {
+					continue;
+				}
+				if (kind == KIND_NONE) {
+					kind = chunk->kind[index];
+				} else if (chunk->kind[index] != kind) {
+					continue;
+				}
+				float take = MIN(chunk->mass[index], wanted - taken);
+				chunk->mass[index] -= take;
+				if (chunk->mass[index] < MIN_MASS) {
+					// No film left behind: what is too little to flow goes into the bucket too.
+					take += chunk->mass[index];
+					chunk->mass[index] = 0.0f;
+					chunk->kind[index] = KIND_NONE;
+				}
+				taken += take;
+				chunk->touched = true;
+				// The liquid round the scooped cell flows in to fill it.
+				wake_around(cell);
+				mark_stale(cell);
+			}
+		}
+	}
+	result["volume"] = (double)taken * cell_volume;
+	result["kind"] = taken > 0.0f ? kind : (int)KIND_NONE;
+	return result;
+}
+
 bool TerrainLiquids::find_surface(const Vector3 &p_world_position, Vector3i &r_top) const {
 	if (cells <= 0) {
 		return false;
@@ -1141,6 +1197,8 @@ void TerrainLiquids::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("settle", "max_steps"), &TerrainLiquids::settle);
 	ClassDB::bind_method(D_METHOD("request_chunk", "chunk_coordinate"), &TerrainLiquids::request_chunk);
 	ClassDB::bind_method(D_METHOD("add_liquid", "world_position", "volume", "kind"), &TerrainLiquids::add_liquid);
+	ClassDB::bind_method(D_METHOD("take_liquid", "world_position", "radius", "volume", "kind"), &TerrainLiquids::take_liquid,
+			DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("liquid_at", "world_position"), &TerrainLiquids::liquid_at);
 	ClassDB::bind_method(D_METHOD("liquid_depth_at", "world_position"), &TerrainLiquids::liquid_depth_at);
 	ClassDB::bind_method(D_METHOD("liquid_kind_at", "world_position"), &TerrainLiquids::liquid_kind_at);

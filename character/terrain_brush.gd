@@ -5,12 +5,16 @@ extends Node
 ## under the crosshair, with a ghost showing where it will land. The block is block_size voxels
 ## on a side. Neither shape will add terrain that overlaps the player: terrain collision is a
 ## one-sided trimesh, so a player sealed inside new rock has nothing to stand on and falls out of
-## the world. A blocked stamp is skipped and the preview turns grey.
+## the world. A blocked stamp is skipped and the preview turns grey. The bucket's two modes work
+## the terrain's liquids instead of its ground: SCOOP takes up the liquid round the aimed point
+## while left mouse is held, one kind at a time, up to BUCKET_CAPACITY; POUR lets it out there.
 
 enum EditMode {
 	OFF,
 	DESTROY,
 	ADD,
+	SCOOP,
+	POUR,
 }
 
 enum Shape {
@@ -34,6 +38,11 @@ const BLOCK_SNAP_SLACK: float = 0.1
 const PICKAXE_TOOL: String = "pickaxe"
 ## Metres beyond the brush round its hover point whose chunks are warmed for the next stroke.
 const PREPARE_MARGIN: float = 4.0
+## Cubic metres of liquid the bucket holds, and how fast it scoops or pours (m3 a second).
+const BUCKET_CAPACITY: float = 24.0
+const BUCKET_RATE: float = 12.0
+## How far round the aimed point the bucket scoops from.
+const SCOOP_RADIUS: float = 1.5
 
 @export var edit_distance: float = 20.0
 @export var brush_radius: float = 1.5
@@ -44,6 +53,11 @@ const PREPARE_MARGIN: float = 4.0
 @export var shape: Shape = Shape.SPHERE
 ## Voxels per side of the block the BLOCK shape places or removes.
 @export_range(1, 6) var block_size: int = 2
+
+## What is in the bucket: cubic metres, and of which liquid (TerrainLiquids KIND_*; KIND_NONE
+## while empty).
+var bucket_volume: float = 0.0
+var bucket_kind: int = TerrainLiquids.KIND_NONE
 
 var _terrain: ChunkedTerrainWorld
 var _mode: EditMode = EditMode.OFF
@@ -166,6 +180,9 @@ func _process(delta: float) -> void:
 
 
 func _process_paint_input(delta: float) -> void:
+	if is_bucket_mode():
+		_process_bucket_input(delta)
+		return
 	if shape == Shape.BLOCK:
 		if _clicked_this_frame and _can_apply_edit() and not _blocked:
 			_apply_block()
@@ -201,6 +218,88 @@ func _process_paint_input(delta: float) -> void:
 		return
 	_apply_brush()
 	_stroke_cooldown = stroke_interval
+
+
+func is_bucket_mode() -> bool:
+	return _mode == EditMode.SCOOP or _mode == EditMode.POUR
+
+
+## Held left mouse scoops or pours a little every stroke_interval.
+func _process_bucket_input(delta: float) -> void:
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not _can_apply_edit():
+		_stroke_cooldown = 0.0
+		return
+	_stroke_cooldown -= delta
+	if _stroke_cooldown > 0.0:
+		return
+	_stroke_cooldown = stroke_interval
+	if _mode == EditMode.SCOOP:
+		scoop(_hover_hit.position, BUCKET_RATE * stroke_interval)
+	else:
+		pour(_pour_point(), BUCKET_RATE * stroke_interval)
+
+
+## Takes up to a volume of liquid into the bucket from round a point: only the liquid already in
+## it, once it holds some. The volume taken.
+func scoop(at: Vector3, volume: float) -> float:
+	var room: float = BUCKET_CAPACITY - bucket_volume
+	if _terrain == null or room <= 0.0:
+		return 0.0
+	var taken: Dictionary = _terrain.take_liquid(at, SCOOP_RADIUS, minf(volume, room), bucket_kind)
+	var got: float = float(taken.get("volume", 0.0))
+	if got <= 0.0:
+		return 0.0
+	bucket_kind = int(taken.get("kind", bucket_kind))
+	bucket_volume = minf(bucket_volume + got, BUCKET_CAPACITY)
+	_bucket_changed()
+	return got
+
+
+## Lets up to a volume of the bucket's liquid out at a point. The volume poured.
+func pour(at: Vector3, volume: float) -> float:
+	if _terrain == null or bucket_volume <= 0.0 or bucket_kind == TerrainLiquids.KIND_NONE:
+		return 0.0
+	var poured: float = _terrain.add_liquid(at, minf(volume, bucket_volume), bucket_kind)
+	if poured <= 0.0:
+		return 0.0
+	bucket_volume -= poured
+	if bucket_volume <= 0.001:
+		bucket_volume = 0.0
+		bucket_kind = TerrainLiquids.KIND_NONE
+	_bucket_changed()
+	return poured
+
+
+## Where poured liquid goes in: the open cell just off the aimed face.
+func _pour_point() -> Vector3:
+	var voxel: float = _terrain.get_voxel_size() if _terrain != null else 1.0
+	return (_hover_hit.position as Vector3) + (_hover_hit.normal as Vector3) * voxel * 0.75
+
+
+## The bucket's line for the menu: "water 12/24 m3", or "empty".
+func bucket_text() -> String:
+	if bucket_kind == TerrainLiquids.KIND_NONE or bucket_volume <= 0.0:
+		return "empty"
+	return (
+		"%s %d/%d m³" % [liquid_name(bucket_kind), roundi(bucket_volume), roundi(BUCKET_CAPACITY)]
+	)
+
+
+static func liquid_name(kind: int) -> String:
+	match kind:
+		TerrainLiquids.KIND_WATER:
+			return "water"
+		TerrainLiquids.KIND_SEWAGE:
+			return "sewage"
+		TerrainLiquids.KIND_HOT_WATER:
+			return "hot water"
+	return "liquid"
+
+
+func _bucket_changed() -> void:
+	if not is_inside_tree():
+		return
+	get_tree().call_group(&"player_item_menu", &"set_bucket_text", bucket_text())
 
 
 func _can_apply_edit() -> bool:
@@ -256,6 +355,19 @@ func _prepare_hovered_chunks() -> void:
 
 
 func _show_preview() -> void:
+	if is_bucket_mode():
+		_hide_ghost()
+		_blocked = (
+			bucket_volume >= BUCKET_CAPACITY if _mode == EditMode.SCOOP else bucket_volume <= 0.0
+		)
+		_cursor.show_at(
+			_hover_hit.position,
+			_hover_hit.normal,
+			_mode == EditMode.POUR,
+			TerrainMaterials.Kind.NATURAL,
+			_blocked
+		)
+		return
 	if shape == Shape.BLOCK and _terrain != null:
 		_cursor.hide_cursor()
 		_block_center = _block_center_for_hit()

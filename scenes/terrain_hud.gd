@@ -389,6 +389,13 @@ func _edit_mode_text() -> String:
 					+ (" " + block_text if block else "")
 				)
 			return ("Add %s (%s)" % [what, how]).replace("  ", " ")
+		TerrainBrush.EditMode.SCOOP, TerrainBrush.EditMode.POUR:
+			var terrain_brush: TerrainBrush = (
+				get_tree().get_first_node_in_group("terrain_brush") as TerrainBrush
+			)
+			var holds: String = terrain_brush.bucket_text() if terrain_brush != null else "empty"
+			var verb: String = "Scoop" if _edit_mode == TerrainBrush.EditMode.SCOOP else "Pour"
+			return "Bucket: %s (hold LMB; %s)" % [verb.to_lower(), holds]
 	return "Off"
 
 

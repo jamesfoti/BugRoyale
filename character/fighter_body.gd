@@ -333,6 +333,11 @@ func apply_hand_item(item: PlayerItems.Item) -> void:
 				skin.stow_torch()
 			if terrain_hud_layer != null and terrain_hud_layer.has_method("set_edit_mode"):
 				terrain_hud_layer.set_edit_mode(PlayerItems.edit_mode_from_item(item))
+		PlayerItems.Item.BUCKET_SCOOP, PlayerItems.Item.BUCKET_POUR:
+			if skin.is_torch_equipped():
+				skin.stow_torch()
+			if terrain_hud_layer != null and terrain_hud_layer.has_method("set_edit_mode"):
+				terrain_hud_layer.set_edit_mode(PlayerItems.edit_mode_from_item(item))
 		_:
 			if PlayerItems.is_weapon(item):
 				if skin.is_torch_equipped():

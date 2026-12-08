@@ -12,6 +12,9 @@ enum Item {
 	WEAPON_PISTOL,
 	WEAPON_ROCKET_LAUNCHER,
 	WEAPON_SNIPER,
+	## The bucket: scoops liquid (water, sewage, hot water) up, and pours it out elsewhere.
+	BUCKET_SCOOP,
+	BUCKET_POUR,
 }
 
 const WEAPON_ITEMS: Array[Item] = [
@@ -38,6 +41,10 @@ static func item_from_edit_mode(mode: TerrainBrush.EditMode) -> Item:
 			return Item.PICKAXE_DESTROY
 		TerrainBrush.EditMode.ADD:
 			return Item.PICKAXE_ADD
+		TerrainBrush.EditMode.SCOOP:
+			return Item.BUCKET_SCOOP
+		TerrainBrush.EditMode.POUR:
+			return Item.BUCKET_POUR
 	return Item.NONE
 
 
@@ -47,6 +54,10 @@ static func edit_mode_from_item(item: Item) -> TerrainBrush.EditMode:
 			return TerrainBrush.EditMode.DESTROY
 		Item.PICKAXE_ADD:
 			return TerrainBrush.EditMode.ADD
+		Item.BUCKET_SCOOP:
+			return TerrainBrush.EditMode.SCOOP
+		Item.BUCKET_POUR:
+			return TerrainBrush.EditMode.POUR
 	return TerrainBrush.EditMode.OFF
 
 

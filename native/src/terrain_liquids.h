@@ -114,6 +114,10 @@ public:
 	void request_chunk(const Vector3i &p_chunk_coordinate);
 	// Pours liquid into the open cells at a point and up its column; the volume that fitted.
 	double add_liquid(const Vector3 &p_world_position, double p_volume, int p_kind);
+	// Scoops up to a volume of liquid out of the cells within a radius of a point (of its surface,
+	// when the point is in or under liquid), the top layer first, of one kind: p_kind, or
+	// whichever the first wet cell holds when p_kind is KIND_NONE. {volume, kind} taken.
+	Dictionary take_liquid(const Vector3 &p_world_position, double p_radius, double p_volume, int p_kind);
 	// The liquid at a point: {kind, depth (how far under the surface, below 0 over it),
 	// surface (its height)}; kind is KIND_NONE when there is none in reach.
 	Dictionary liquid_at(const Vector3 &p_world_position) const;

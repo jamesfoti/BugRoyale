@@ -71,6 +71,11 @@ Play
   uranium from twenty, and the pickaxe pays out whatever it cuts through. Every dug material,
   element or ground, is then something to build with: the inventory lists an element the first
   time you hold some, and the Dug panel shows what is in hand.
+- **The bucket.** Beside the pickaxe in the inventory: **Bucket — scoop liquid** takes up the
+  water, sewage or hot water round where you aim while you hold the left button, one liquid at
+  a time, up to 24 m³; **Bucket — pour it out** lets it out where you aim, and it flows from
+  there. The liquid round a scoop flows in to fill it, so a lake goes down only a little; the
+  rows show what the bucket holds (`TerrainBrush`, `TerrainLiquids.take_liquid`).
 
 Controls are listed under Settings in the main and pause menus.
 
