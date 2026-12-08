@@ -89,6 +89,8 @@ public:
 	double pond_depth = 0.0;
 	double river_scale = 1.0;
 	double lake_wetness = 0.0;
+	// Rectangles (min x, min z, max x, max z, four floats each) the lakes and rivers keep out of.
+	PackedFloat32Array dry_areas;
 	double region_strength = 0.0;
 	double region_lowland = 0.2;
 	double region_ridge = 0.0;
@@ -189,6 +191,15 @@ public:
 	static constexpr double BORDER_BEND = 45.0;
 	static constexpr double BORDER_BLEND = 10.0;
 	double sample_open_terrain_height(double world_x, double world_z) const;
+	// How far the middle of a dry area stands over the ground for the lakes and rivers that plan
+	// on it, rising from nothing at its edges like a roof.
+	static constexpr double DRY_RISE = 60.0;
+	// Whether a point lies in a dry area.
+	bool is_dry(double p_world_x, double p_world_z) const;
+	// The ground's height as the lakes and rivers plan on it: the surface, with a dry area raised
+	// into a low roof so rain runs off it and no river is routed across it. (A hollow too deep
+	// for the roof to lift out keeps its lake in the plan; the lakes leave dry areas out.)
+	double planning_height(double p_world_x, double p_world_z) const;
 	// The height noise at a point, worn by `surface_erosion`.
 	double surface_noise(double p_world_x, double p_world_z) const;
 	// A basin or the pond hollows taken out of a height.

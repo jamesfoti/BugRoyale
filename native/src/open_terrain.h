@@ -133,6 +133,9 @@ public:
 	double lakes = 1.0;
 	// How many rivers cut the ground (0: none), and the map's landform (Seeded rolls one).
 	double rivers = 1.0;
+	// World x/z rectangles (Rect2) the lakes and rivers keep out of: the ground under the
+	// backyard's house. They plan as if the ground there stood high.
+	Array dry_areas;
 	int landform = LANDFORM_SEEDED;
 	Array land_biomes;
 	// The features (`BiomeFeature`) this map raises; a feature a biome lists stands only on a map
@@ -212,6 +215,7 @@ public:
 	OT_ACCESSORS(Vector2i, flat_spot_count)
 	OT_ACCESSORS(Vector2, flat_spot_radius)
 	OT_ACCESSORS(double, land_patch_size)
+	OT_ACCESSORS(Array, dry_areas)
 	OT_ACCESSORS(double, warmth_shift)
 	OT_ACCESSORS(double, wetness_shift)
 	OT_ACCESSORS(double, lakes)

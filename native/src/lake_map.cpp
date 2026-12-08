@@ -97,7 +97,7 @@ Ref<LakeMap> LakeMap::build(const WorldDensity &p_density, double p_amount) {
 			int index = x + z * map->width;
 			double world_x = map->origin_x + ((double)x + 0.5) * CELL;
 			double world_z = map->origin_z + ((double)z + 0.5) * CELL;
-			heights[index] = (float)p_density.sample_open_terrain_height(world_x, world_z);
+			heights[index] = (float)p_density.planning_height(world_x, world_z);
 			filled[index] = heights[index];
 			closed[index] = 0;
 			map->levels[index] = -std::numeric_limits<float>::infinity();
@@ -198,7 +198,9 @@ Ref<LakeMap> LakeMap::build(const WorldDensity &p_density, double p_amount) {
 		// The shore's points too (a little over the level): a column's own ground decides how
 		// much of it is under water.
 		for (int index : members) {
-			if (heights[index] < level + 1.0) {
+			double member_x = map->origin_x + ((double)(index % map->width) + 0.5) * CELL;
+			double member_z = map->origin_z + ((double)(index / map->width) + 0.5) * CELL;
+			if (heights[index] < level + 1.0 && !p_density.is_dry(member_x, member_z)) {
 				map->levels[index] = (float)level;
 			}
 		}

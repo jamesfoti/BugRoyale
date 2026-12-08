@@ -66,6 +66,7 @@ class WorldDensity;
 	X(double, open_terrain_wetness_shift, 0.0, FLOAT)                            \
 	X(double, open_terrain_lakes, 1.0, FLOAT)                                    \
 	X(double, open_terrain_rivers, 1.0, FLOAT)                                   \
+	X(PackedFloat32Array, open_terrain_dry_areas, PackedFloat32Array(), PACKED_FLOAT32_ARRAY) \
 	X(int, open_terrain_landform, 0, INT)                                        \
 	X(double, open_terrain_cave_patch, 250.0, FLOAT)                             \
 	X(int, open_terrain_noise_roll, 0, INT)                                      \

@@ -142,6 +142,15 @@ void OpenTerrain::_apply_world_specific_settings(const Ref<TerrainSettings> &set
 	settings->open_terrain_wetness_shift = wetness_shift;
 	settings->open_terrain_lakes = lakes;
 	settings->open_terrain_rivers = rivers;
+	PackedFloat32Array dry;
+	for (int index = 0; index < dry_areas.size(); index++) {
+		Rect2 area = dry_areas[index];
+		dry.push_back(area.position.x);
+		dry.push_back(area.position.y);
+		dry.push_back(area.position.x + area.size.x);
+		dry.push_back(area.position.y + area.size.y);
+	}
+	settings->open_terrain_dry_areas = dry;
 	settings->open_terrain_landform = landform;
 	settings->open_terrain_cave_biomes = biome_data(cave_biomes, biome_features);
 	settings->open_terrain_cave_patch = cave_patch_size;
@@ -256,6 +265,7 @@ Ref<WorldDensity> OpenTerrain::_build_world_density(const Ref<TerrainSettings> &
 	density->set_land_biomes(settings->open_terrain_land_biomes);
 	density->set_land_patch_size(settings->open_terrain_land_patch);
 	density->set_climate_shift(settings->open_terrain_warmth_shift, settings->open_terrain_wetness_shift);
+	density->dry_areas = settings->open_terrain_dry_areas;
 	// The rivers cut the ground as the landform and climate left it; the landings are levelled
 	// again on the cut ground.
 	if (settings->open_terrain_rivers > 0.0) {
@@ -446,6 +456,7 @@ void OpenTerrain::_bind_methods() {
 	OT_RANGE(wetness_shift, "-1,1,0.05")
 	OT_RANGE(lakes, "0,1,0.05")
 	OT_RANGE(rivers, "0,1,0.05")
+	OT_BIND(dry_areas, ARRAY, PROPERTY_HINT_ARRAY_TYPE, "Rect2")
 	OT_ENUM(landform, "Seeded,Rolling,Basin,Mesa,Ridges,Canyon,Ponds")
 	OT_BIND(land_biomes, ARRAY, PROPERTY_HINT_TYPE_STRING, "24/17:Biome")
 	OT_BIND(biome_features, ARRAY, PROPERTY_HINT_TYPE_STRING, "24/17:BiomeFeature")

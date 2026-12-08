@@ -100,7 +100,7 @@ Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount, do
 	for (int z = 0; z < map->depth; z++) {
 		for (int x = 0; x < map->width; x++) {
 			int index = x + z * map->width;
-			heights[index] = (float)p_density.sample_open_terrain_height(map->origin_x + ((double)x + 0.5) * CELL,
+			heights[index] = (float)p_density.planning_height(map->origin_x + ((double)x + 0.5) * CELL,
 					map->origin_z + ((double)z + 0.5) * CELL);
 			drains_to[index] = -1;
 			closed[index] = 0;
@@ -149,7 +149,8 @@ Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount, do
 		double world_x = map->origin_x + ((double)(index % map->width) + 0.5) * CELL;
 		double world_z = map->origin_z + ((double)(index / map->width) + 0.5) * CELL;
 		double wetness = (double)p_density.climate_at(world_x, world_z).y + p_density.lake_wetness;
-		catchment[index] = tmath::smoothstep(0.1, 0.7, wetness) * cell_area;
+		// Rain on a dry area runs off it but feeds no river.
+		catchment[index] = p_density.is_dry(world_x, world_z) ? 0.0 : tmath::smoothstep(0.1, 0.7, wetness) * cell_area;
 		fed[index] = 0;
 	}
 	for (int position = (int)order.size() - 1; position >= 0; position--) {
@@ -204,6 +205,10 @@ Ref<RiverMap> RiverMap::build(const WorldDensity &p_density, double p_amount, do
 					continue;
 				}
 				int near = near_x + near_z * map->width;
+				if (p_density.is_dry(map->origin_x + ((double)near_x + 0.5) * CELL,
+							map->origin_z + ((double)near_z + 0.5) * CELL)) {
+					continue;
+				}
 				double profile = 1.0 - tmath::smoothstep(half, reach, distance);
 				map->carve[near] = MAX(map->carve[near], (float)(cut * profile));
 				if ((float)distance < water_distance[near]) {

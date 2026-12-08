@@ -222,6 +222,7 @@ Ref<WorldDensity> WorldDensity::clone_for_build() const {
 	clone->pond_depth = pond_depth;
 	clone->river_scale = river_scale;
 	clone->lake_wetness = lake_wetness;
+	clone->dry_areas = dry_areas;
 	clone->octave_noises = octave_noises;
 	clone->height_lacunarity = height_lacunarity;
 	clone->height_gain = height_gain;
@@ -782,6 +783,33 @@ double WorldDensity::sample_heightmap(double world_x, double world_z) const {
 			heightmap_size.y - 1);
 	double height_sample = heightmap[sample_x + sample_z * heightmap_size.x];
 	return (double)bounds_center.y + (height_sample - 0.5) * noise_amplitude * 2.0;
+}
+
+bool WorldDensity::is_dry(double p_world_x, double p_world_z) const {
+	for (int index = 0; index + 3 < dry_areas.size(); index += 4) {
+		if (p_world_x >= dry_areas[index] && p_world_z >= dry_areas[index + 1] &&
+				p_world_x <= dry_areas[index + 2] && p_world_z <= dry_areas[index + 3]) {
+			return true;
+		}
+	}
+	return false;
+}
+
+double WorldDensity::planning_height(double p_world_x, double p_world_z) const {
+	double height = sample_open_terrain_height(p_world_x, p_world_z);
+	for (int index = 0; index + 3 < dry_areas.size(); index += 4) {
+		double min_x = dry_areas[index];
+		double min_z = dry_areas[index + 1];
+		double max_x = dry_areas[index + 2];
+		double max_z = dry_areas[index + 3];
+		if (p_world_x < min_x || p_world_z < min_z || p_world_x > max_x || p_world_z > max_z) {
+			continue;
+		}
+		double edge = MIN(MIN(p_world_x - min_x, max_x - p_world_x), MIN(p_world_z - min_z, max_z - p_world_z));
+		double half = MIN(max_x - min_x, max_z - min_z) * 0.5;
+		return height + DRY_RISE * tmath::clampd(edge / tmath::maxd(half, 1.0), 0.0, 1.0);
+	}
+	return height;
 }
 
 double WorldDensity::sample_open_terrain_height(double world_x, double world_z) const {
