@@ -58,7 +58,10 @@ Play
   pricks any enemy at its foot (10 a second) and spares the colony. None of it waits for the
   egg to be set down, and neither do the food, the spiders among it and the raiders: before
   there is an entrance they gather round the egg, and food carried then is handed in once
-  there is one. Plants and seeds are saved with the world (`modes/burrow_farm.gd`,
+  there is one. Every plant may leave a seed when it is dug or blasted out: a planted crop
+  always does (two once grown), and the map's own plants now and then, a seed of their kin
+  (a marigold or a tree a sunflower, a bean a bean, a pepper a pumpkin, leafy growth clover,
+  or cactus on dry land). Plants and seeds are saved with the world (`modes/burrow_farm.gd`,
   `props/crops/`).
 - **What the ground is made of.** Under the topsoil the ground is stone with veins of sand,
   clay and gravel, and pockets of ore: 42 chemical elements, every one that is dug out of the

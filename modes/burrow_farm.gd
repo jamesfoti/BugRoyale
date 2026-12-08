@@ -32,6 +32,14 @@ const MAX_SLOPE_DEGREES: float = 35.0
 const COVER_GROUP: StringName = &"crop_cover"
 ## How far over a clover patch or a cactus's foot a body still counts as in it.
 const REACH_UP: float = 4.0
+## Seeds the map's own plants may leave in one frame (a blast clears dozens of grass tufts at
+## once), and how many seeds may lie about before a destroyed plant of the map leaves none.
+const DROPS_PER_FRAME: int = 3
+const MOST_LYING: int = 40
+## How far under a planted crop's foot its ground is looked for after a dig, and how many
+## seeds a crop leaves when it is dug out: young, and grown.
+const GROUND_PROBE: float = 0.3
+const DUG_OUT_SEEDS := Vector2i(1, 2)
 
 ## The colony's team (thorns spare it) and the group hornets hunt in (clover hides bugs from it).
 var team: int = 0
@@ -50,6 +58,9 @@ var _hidden: Dictionary = {}
 var _pulse: float = 0.0
 ## Damage from thorns comes from the colony's side, so the colony is spared and the kill is its.
 var _thorns: Damageable
+## The frame the last seed of a destroyed plant was dropped in, and how many were that frame.
+var _drop_frame: int = -1
+var _drops_in_frame: int = 0
 
 
 ## Starts the farm on a mode's map: a restored state's plants and seeds, or fresh wild seeds.
@@ -60,6 +71,10 @@ func begin(mode: GameMode, cycle: DayCycle, state: Dictionary) -> void:
 	_thorns.team = team
 	if _cycle != null:
 		_cycle.dawn.connect(_on_dawn)
+	add_to_group(Crops.DESTROYED_GROUP)
+	var terrain: ChunkedTerrainWorld = _mode.map.editable_terrain() if _mode.map != null else null
+	if terrain != null:
+		terrain.brush_applied.connect(_on_brush_applied)
 	if state.has("seeds") or state.has("plants"):
 		_restore(state)
 	else:
@@ -256,6 +271,8 @@ func _beside_a_bed(beds: Array[Dictionary]) -> Vector3:
 
 ## The land kind at a spot ("" where the map has none).
 func _land_at(spot: Vector3) -> String:
+	if _mode == null or _mode.map == null:
+		return ""
 	var terrain: ChunkedTerrainWorld = _mode.map.editable_terrain()
 	if terrain == null or not terrain.has_method("_get_bake_density"):
 		return ""
@@ -421,6 +438,67 @@ func _drop_food_near(crop_plant: CropPlant) -> void:
 
 func _drop_seed_near(crop_plant: CropPlant, kind: Crops.Kind) -> void:
 	_spawn_seed(_drop_spot(crop_plant), kind)
+
+
+# --- Destroyed plants ----------------------------------------------------------------------------
+
+
+## A plant of the map was destroyed (Crops.report_destroyed): it may leave a seed of its kin
+## where it stood.
+func on_plant_destroyed(source: StringName, at: Vector3) -> void:
+	if not Authority.is_host() or _mode == null or _mode.match_over:
+		return
+	if not Crops.SOURCES.has(source) or randf() >= float(Crops.SOURCES[source]["chance"]):
+		return
+	var frame: int = Engine.get_process_frames()
+	if frame != _drop_frame:
+		_drop_frame = frame
+		_drops_in_frame = 0
+	if _drops_in_frame >= DROPS_PER_FRAME or _lying_seeds() >= MOST_LYING:
+		return
+	_drops_in_frame += 1
+	_drop_seed_at(at, Crops.source_seed(source, _land_at(at)))
+
+
+## A planted crop whose ground a dig or a blast took is destroyed, and leaves its seeds.
+func _on_brush_applied(world_position: Vector3, radius: float) -> void:
+	if not Authority.is_host() or _mode == null or _mode.match_over:
+		return
+	var terrain: ChunkedTerrainWorld = _mode.map.editable_terrain()
+	if terrain == null:
+		return
+	for crop_plant: CropPlant in _plants.duplicate():
+		if not is_instance_valid(crop_plant):
+			continue
+		var foot: Vector3 = crop_plant.global_position
+		if foot.distance_to(world_position) > radius + 1.0:
+			continue
+		if terrain.is_solid_at(foot - crop_plant.up * GROUND_PROBE):
+			continue
+		destroy(crop_plant)
+
+
+## Destroys a planted crop: it leaves its seeds where it stood (more once grown).
+func destroy(crop_plant: CropPlant) -> void:
+	var count: int = DUG_OUT_SEEDS.y if crop_plant.is_grown() else DUG_OUT_SEEDS.x
+	for index: int in count:
+		var beside := Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
+		_drop_seed_at(crop_plant.global_position + beside, crop_plant.kind)
+	_mode.announce(
+		(
+			"A %s was destroyed; it left %s."
+			% [Crops.name_of(crop_plant.kind), "its seeds" if count > 1 else "a seed"]
+		),
+		3.0
+	)
+	_plants.erase(crop_plant)
+	crop_plant.queue_free()
+
+
+## A seed set down where a plant stood: it drops onto whatever ground is under it now.
+func _drop_seed_at(at: Vector3, kind: Crops.Kind) -> void:
+	var crop_seed: CropSeed = _spawn_seed(at, kind)
+	crop_seed.set_down(at)
 
 
 # --- Clover and cactus ---------------------------------------------------------------------------

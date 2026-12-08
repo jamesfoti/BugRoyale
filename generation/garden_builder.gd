@@ -695,7 +695,9 @@ func _commit_plantings() -> void:
 		instance.multimesh = multimesh
 		instance.material_override = material
 		plants.add_child(instance)
-		_drawn_plants.append([multimesh, planting["transforms"]])
+		_drawn_plants.append(
+			[multimesh, planting["transforms"], StringName(String(Plant.keys()[kind]).to_lower())]
+		)
 
 
 ## Plant meshes in real metres (the instance scale makes them world size).
@@ -1098,18 +1100,19 @@ func _build_lawn() -> void:
 		plants.get_child(0).material_override if plants.get_child_count() > 0 else null
 	)
 	plants.add_child(instance)
-	_drawn_plants.append([multimesh, planting["transforms"]])
+	_drawn_plants.append([multimesh, planting["transforms"], &"grass"])
 	if not _terrain.brush_applied.is_connected(_on_brush_applied):
 		_terrain.brush_applied.connect(_on_brush_applied)
 
 
 ## Clears the plants a dig or a blast left hanging: within its reach, any whose ground just
-## under it is now air.
+## under it is now air. Each is reported destroyed (Crops), and may leave a seed in Burrow.
 func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 	var reach: float = radius + PLANT_CLEAR_MARGIN
 	for drawn: Array in _drawn_plants:
 		var multimesh: MultiMesh = drawn[0]
 		var transforms: Array = drawn[1]
+		var source: StringName = drawn[2]
 		for index: int in transforms.size():
 			var transform: Transform3D = transforms[index]
 			if transform.basis.x == Vector3.ZERO:
@@ -1122,6 +1125,7 @@ func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 			transform = Transform3D(Basis.from_scale(Vector3.ZERO), transform.origin)
 			transforms[index] = transform
 			multimesh.set_instance_transform(index, transform)
+			Crops.report_destroyed(get_tree(), source, transform.origin)
 
 
 ## The beds' footprints in world space ({"center": Vector3, "length", "width", "along_z"}), for

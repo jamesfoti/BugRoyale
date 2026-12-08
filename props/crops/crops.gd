@@ -114,6 +114,43 @@ const DATA: Dictionary = {
 ## Land kinds too dry for clover, and the only ones a cactus grows wild in.
 const DRY_LANDS: Array[String] = ["desert", "savanna"]
 
+## The map's own plants, by the name their builder reports them under when one is destroyed
+## (dug or blasted out of the ground): the seed it may leave, and the chance it does. The
+## close kin among the five: a marigold or a tree a sunflower, a pepper a pumpkin, leafy and
+## low growth clover; grass and moss are everywhere, so seldom. Mushrooms are not plants.
+const SOURCES: Dictionary = {
+	# The garden.
+	&"lettuce": {"kind": Kind.CLOVER, "chance": 0.4},
+	&"red_lettuce": {"kind": Kind.CLOVER, "chance": 0.4},
+	&"bean": {"kind": Kind.BEAN, "chance": 0.6},
+	&"pepper": {"kind": Kind.PUMPKIN, "chance": 0.4},
+	&"marigold": {"kind": Kind.SUNFLOWER, "chance": 0.5},
+	&"grass": {"kind": Kind.CLOVER, "chance": 0.06},
+	# The terrarium.
+	&"ferns": {"kind": Kind.CLOVER, "chance": 0.15},
+	&"nerve_plants": {"kind": Kind.BEAN, "chance": 0.15},
+	&"moss": {"kind": Kind.CLOVER, "chance": 0.05},
+	&"tree": {"kind": Kind.SUNFLOWER, "chance": 1.0},
+}
+## Nodes in this group hear of every plant of the map destroyed: on_plant_destroyed(source, at),
+## with the plant's SOURCES name and where it stood (Burrow's farm drops a seed there).
+const DESTROYED_GROUP: StringName = &"plant_destroyed_listeners"
+
+
+## Tells whoever listens (DESTROYED_GROUP) that a plant of the map was destroyed at a spot.
+static func report_destroyed(tree: SceneTree, source: StringName, at: Vector3) -> void:
+	if tree != null and SOURCES.has(source):
+		tree.call_group(DESTROYED_GROUP, &"on_plant_destroyed", source, at)
+
+
+## The seed a destroyed plant of the map leaves on land of a kind: its SOURCES kin, a cactus for
+## clover on dry land.
+static func source_seed(source: StringName, land: String) -> Kind:
+	var kind: Kind = SOURCES[source]["kind"]
+	if kind == Kind.CLOVER and land in DRY_LANDS:
+		return Kind.CACTUS
+	return kind
+
 
 static func info(kind: Kind) -> Dictionary:
 	return DATA[kind]

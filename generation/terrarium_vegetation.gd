@@ -242,6 +242,7 @@ func _patch(key: StringName, mesh: Mesh, material: Material, shadows: bool) -> P
 	if _patches.has(key):
 		return _patches[key]
 	var patch := Patch.new()
+	patch.source = StringName(String(key).to_snake_case())
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
@@ -661,7 +662,8 @@ func _segment_shape_transform(segment: Segment) -> Transform3D:
 # --- Carving ----------------------------------------------------------------------------------
 
 
-## Clears plants and props inside a terrain brush, so nothing floats over a fresh hole.
+## Clears plants and props inside a terrain brush, so nothing floats over a fresh hole. Each
+## plant and tree is reported destroyed (Crops), and may leave a seed in Burrow.
 func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 	for patch: Patch in _patches.values():
 		for index: int in patch.transforms.size():
@@ -672,10 +674,13 @@ func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 				< radius + patch.radii[index] * 0.5
 			):
 				_clear_instance(patch, index)
+				Crops.report_destroyed(get_tree(), patch.source, patch.transforms[index].origin)
 	for prop: Prop in _props:
 		if prop.node == null or not is_instance_valid(prop.node):
 			continue
 		if prop.position.distance_to(world_position) < radius + prop.radius:
+			if not prop.canopy_indices.is_empty():
+				Crops.report_destroyed(get_tree(), &"tree", prop.position)
 			_remove_prop(prop)
 
 
@@ -1108,6 +1113,8 @@ func _make_branch_mesh(segments: Array[Segment], sides: int) -> ArrayMesh:
 
 ## All instances of one plant kind: a MultiMesh plus the data needed to clear them later.
 class Patch:
+	## The plant's name for Crops.SOURCES ("ferns", "moss", ...).
+	var source: StringName
 	var multimesh_instance: MultiMeshInstance3D
 	var transforms: Array[Transform3D] = []
 	var colors: PackedColorArray = PackedColorArray()
