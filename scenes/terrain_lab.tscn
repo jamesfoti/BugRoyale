@@ -3,19 +3,19 @@
 [ext_resource type="Script" uid="uid://bqvjyo3kwwq5p" path="res://scenes/terrain_lab.gd" id="1"]
 [ext_resource type="Material" path="res://materials/garden_lawn.tres" id="3"]
 [ext_resource type="Environment" uid="uid://brcqpo8f7y5it" path="res://materials/battlefield_env.tres" id="4"]
-[ext_resource type="Resource" path="res://features/termite_mounds.tres" id="termite_mounds"]
-[ext_resource type="Resource" path="res://features/termites.tres" id="termites"]
-[ext_resource type="Resource" path="res://features/plants/grass.tres" id="plant_grass"]
-[ext_resource type="Resource" path="res://features/plants/dry_grass.tres" id="plant_dry_grass"]
-[ext_resource type="Resource" path="res://features/plants/flowers.tres" id="plant_flowers"]
-[ext_resource type="Resource" path="res://features/plants/fern.tres" id="plant_fern"]
-[ext_resource type="Resource" path="res://features/plants/shrub.tres" id="plant_shrub"]
 [ext_resource type="Resource" path="res://features/plants/boulder.tres" id="plant_boulder"]
-[ext_resource type="Resource" path="res://features/plants/reeds.tres" id="plant_reeds"]
 [ext_resource type="Resource" path="res://features/plants/cactus.tres" id="plant_cactus"]
-[ext_resource type="Resource" path="res://features/plants/tree.tres" id="plant_tree"]
-[ext_resource type="Resource" path="res://features/plants/savanna_tree.tres" id="plant_savanna_tree"]
+[ext_resource type="Resource" path="res://features/plants/dry_grass.tres" id="plant_dry_grass"]
+[ext_resource type="Resource" path="res://features/plants/fern.tres" id="plant_fern"]
+[ext_resource type="Resource" path="res://features/plants/flowers.tres" id="plant_flowers"]
+[ext_resource type="Resource" path="res://features/plants/grass.tres" id="plant_grass"]
 [ext_resource type="Resource" path="res://features/plants/mushroom.tres" id="plant_mushroom"]
+[ext_resource type="Resource" path="res://features/plants/reeds.tres" id="plant_reeds"]
+[ext_resource type="Resource" path="res://features/plants/savanna_tree.tres" id="plant_savanna_tree"]
+[ext_resource type="Resource" path="res://features/plants/shrub.tres" id="plant_shrub"]
+[ext_resource type="Resource" path="res://features/plants/tree.tres" id="plant_tree"]
+[ext_resource type="Resource" path="res://features/termites.tres" id="termites"]
+[ext_resource type="Resource" path="res://features/termite_mounds.tres" id="termite_mounds"]
 
 [node name="TerrainLab" type="Node3D" unique_id=1270558407]
 script = ExtResource("1")
@@ -30,19 +30,56 @@ light_energy = 1.35
 shadow_enabled = true
 
 [node name="TerrainWorld" type="OpenTerrain" parent="." unique_id=521404953]
-biome_features = [ExtResource("termite_mounds"), ExtResource("termites"), ExtResource("plant_grass"), ExtResource("plant_dry_grass"), ExtResource("plant_flowers"), ExtResource("plant_fern"), ExtResource("plant_shrub"), ExtResource("plant_boulder"), ExtResource("plant_reeds"), ExtResource("plant_cactus"), ExtResource("plant_tree"), ExtResource("plant_savanna_tree"), ExtResource("plant_mushroom")]
 chunks_x = 16
 chunks_y = 16
 chunks_z = 3
-surface_layer = 2
-noise_roll = 1
+surface_layer = 3
+biome_features = [ExtResource("termite_mounds"), ExtResource("termites"), ExtResource("plant_grass"), ExtResource("plant_dry_grass"), ExtResource("plant_flowers"), ExtResource("plant_fern"), ExtResource("plant_shrub"), ExtResource("plant_boulder"), ExtResource("plant_reeds"), ExtResource("plant_cactus"), ExtResource("plant_tree"), ExtResource("plant_savanna_tree"), ExtResource("plant_mushroom")]
+cave_roll = 1
+cave_tunnel_frequency = 0.017
+cave_tunnel_depth = 7.0
+cave_tunnel_ramp = 31.0
+cave_shallow_cutoff = 0.43
+cave_water_share = 0.45
+cave_aquifer_size = 180.0
+cave_cavern_frequency = 0.012
+cave_cavern_cutoff = 0.59
+cave_cavern_depth = 19.0
+cave_cavern_squash = 1.7000000000000002
+cave_sinkhole_threshold = 0.39
+cave_warp_metres = 8.0
+cave_region_size = 280.0
+cave_region_rich = 1.15
+cave_region_bias = 0.05
+cave_thickness_thick = 1.4
+cave_deep_depth = 150.0
+cave_deep_tunnels = 0.6000000000000001
+cave_deep_rooms = 1.3
+cave_seam_width = 3.0
+cave_seam_strength = 1.0
+cave_band_wave = 17.0
+cave_floor_thickness = 0.0
+cave_hall_cutoff = 0.56
+cave_shaft_width = 0.19
+cave_shaft_share = 0.5
+cave_shaft_lean = 0.13
+cave_ceiling_jag = 1.1
+cave_rubble = 0.6000000000000001
+cave_zone_size = 220.0
+cave_zone_share = 0.35000000000000003
+cave_bed_dip = 0.1
+cave_bed_dip_turn = 4.45
+cave_canyon_depth = 8.5
+cave_room_reach = 7.5
 boxed_edges_enabled = false
 solid_underside = true
 chunk_size = 32.0
 voxel_size = 4.0
-noise_seed = 368670
-noise_frequency = 0.004
-noise_amplitude = 20.0
+noise_seed = 901668
+noise_frequency = 0.0085
+noise_amplitude = 26.3
+noise_lacunarity = 2.45
+noise_gain = 0.6
 caves_enabled = true
 terrain_material = ExtResource("3")
 auto_rebuild_in_editor = true

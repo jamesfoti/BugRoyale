@@ -1,7 +1,7 @@
-[gd_resource type="Resource" script_class="Biome" load_steps=15 format=3]
+[gd_resource type="Resource" script_class="Biome" format=3 uid="uid://dbaiicpvcjg57"]
 
-[ext_resource type="Script" path="res://density/biome.gd" id="1"]
-[ext_resource type="Script" path="res://density/biome_feature_entry.gd" id="2"]
+[ext_resource type="Script" uid="uid://diqpgpyw6bro2" path="res://density/biome.gd" id="1"]
+[ext_resource type="Script" uid="uid://dkwqbdj52w51p" path="res://density/biome_feature_entry.gd" id="2"]
 [ext_resource type="Resource" path="res://features/plants/grass.tres" id="feature_0"]
 [ext_resource type="Resource" path="res://features/plants/flowers.tres" id="feature_1"]
 [ext_resource type="Resource" path="res://features/plants/shrub.tres" id="feature_2"]
@@ -37,13 +37,11 @@ density = 0.15
 [sub_resource type="Resource" id="entry_5"]
 script = ExtResource("2")
 feature = ExtResource("feature_5")
-density = 1
+density = 1.0
 
 [resource]
 script = ExtResource("1")
 biome_name = "grassland"
-weight = 1.0
-tint = Color(1, 1, 1, 1)
 warmth = Vector2(0.3, 0.6)
 wetness = Vector2(0, 0.5)
 features = Array[ExtResource("2")]([SubResource("entry_0"), SubResource("entry_1"), SubResource("entry_2"), SubResource("entry_3"), SubResource("entry_4"), SubResource("entry_5")])

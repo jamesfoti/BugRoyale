@@ -1,7 +1,7 @@
-[gd_resource type="Resource" script_class="Biome" load_steps=9 format=3]
+[gd_resource type="Resource" script_class="Biome" format=3 uid="uid://bh8eqppthvksc"]
 
-[ext_resource type="Script" path="res://density/biome.gd" id="1"]
-[ext_resource type="Script" path="res://density/biome_feature_entry.gd" id="2"]
+[ext_resource type="Script" uid="uid://diqpgpyw6bro2" path="res://density/biome.gd" id="1"]
+[ext_resource type="Script" uid="uid://dkwqbdj52w51p" path="res://density/biome_feature_entry.gd" id="2"]
 [ext_resource type="Resource" path="res://features/plants/boulder.tres" id="feature_0"]
 [ext_resource type="Resource" path="res://features/plants/grass.tres" id="feature_1"]
 [ext_resource type="Resource" path="res://features/plants/shrub.tres" id="feature_2"]
@@ -24,8 +24,6 @@ density = 0.04
 [resource]
 script = ExtResource("1")
 biome_name = "tundra"
-weight = 1.0
-tint = Color(0.62, 0.64, 0.62, 0.45)
 warmth = Vector2(0, 0.3)
-wetness = Vector2(0, 1)
+tint = Color(0.62, 0.64, 0.62, 0.45)
 features = Array[ExtResource("2")]([SubResource("entry_0"), SubResource("entry_1"), SubResource("entry_2")])
