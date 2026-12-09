@@ -130,6 +130,39 @@ func test_no_tree_reaches_the_house() -> void:
 	assert_false(garden._too_near_house(Vector3(0.0, 0.0, 440.0)), "the house on the other side")
 
 
+func test_round_a_house_the_garden_keeps_off_it_and_a_game_may_start_on_any_side() -> void:
+	var garden := GardenBuilder.new()
+	autofree(garden)
+	garden._s = 80.0
+	garden.structure_scale = 80.0
+	garden.house_wall = 2
+	garden.region = Rect2(-700.0, -600.0, 1400.0, 1200.0)
+	garden._center = Vector3(0.0, 0.0, 0.0)
+	garden._half = Vector3(700.0, 50.0, 600.0)
+	garden.house_footprint = Rect2(-450.0, -400.0, 640.0, 800.0)
+	var house_in_metres := Rect2(-450.0 / 80.0, -400.0 / 80.0, 8.0, 10.0)
+	assert_false(garden._bed_fits(Rect2(-1.0, -1.0, 2.0, 1.0)), "no bed in the house")
+	var at_the_wall := Rect2(house_in_metres.end.x + 0.2, 0.0, 1.0, 2.0)
+	assert_false(garden._bed_fits(at_the_wall), "nor against its wall: a path round it")
+	assert_gt(garden._bed_count_scale(), 1.0, "more beds on a lot than in a yard")
+	assert_lte(garden._bed_count_scale(), GardenBuilder.BED_COUNT_SCALE_MAX)
+	var lawn_only: int = garden._tuft_count()
+	garden.house_footprint = Rect2()
+	assert_gt(garden._tuft_count(), lawn_only, "no grass counted for the ground under the house")
+	garden.house_footprint = Rect2(-450.0, -400.0, 640.0, 800.0)
+	var reach: float = (
+		(
+			GardenBuilder.CANOPY_SPREAD
+			+ GardenBuilder.CANOPY_RADIUS_MAX
+			+ GardenBuilder.HOUSE_CLEARANCE
+		)
+		* garden._s
+	)
+	assert_true(garden._too_near_house(Vector3(-130.0, 0.0, 400.0 + reach - 1.0)), "by its end")
+	assert_false(garden._too_near_house(Vector3(-130.0, 0.0, 400.0 + reach + 1.0)), "clear")
+	assert_false(garden._too_near_house(Vector3(190.0 + reach + 1.0, 0.0, 0.0)), "clear in front")
+
+
 func test_the_beds_are_laid_out_fresh_each_game_and_always_spaced_like_a_garden() -> void:
 	# The yard inside the fence on every garden map: 6.4 m of dirt, the fence half a metre in.
 	var yard_half: float = 3.2 - GardenBuilder.FENCE_INSET - GardenBuilder.BED_FENCE_MARGIN

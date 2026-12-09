@@ -158,9 +158,10 @@ func _plan_map() -> void:
 		Vector2(living.position.y, living.end.y) * scale_value + Vector2.ONE * house.position.y
 	)
 	if garden != null:
-		garden.region = Rect2(
-			house.end.x, house.position.y, middle.x + half.x - house.end.x, size.y
-		)
+		# The garden is the whole lot, the house standing on it: beds, grass and trees go all
+		# round it.
+		garden.region = Rect2(middle - half, half * 2.0)
+		garden.house_footprint = house
 	terrain.dry_areas = [house.grow(DRY_MARGIN * scale_value)]
 	# Bare soil under the house: nothing green grows where the sun never reaches. The ground's
 	# material is this map's own copy, so the scene's stays as it was.

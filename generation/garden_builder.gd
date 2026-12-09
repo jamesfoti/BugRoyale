@@ -94,6 +94,12 @@ const ROUND_BED_CHANCE: float = 0.3
 const BED_COUNT_MIN: int = 5
 const BED_COUNT_MAX: int = 9
 const BED_TRIES: int = 400
+## A lot round a house: beds keep this far (real metres) from its walls, a path round it, and a
+## lot bigger than the yard the counts are for (BED_AREA square metres) gets more of them, up
+## to BED_COUNT_SCALE_MAX times.
+const BED_HOUSE_CLEAR: float = 0.9
+const BED_AREA: float = 41.0
+const BED_COUNT_SCALE_MAX: float = 2.0
 const BED_FENCE_MARGIN: float = 0.15
 ## The share of beds set beside one already down (end to end, or across a path, lined up on an
 ## edge or the middle), so rows and pairs form; the rest go anywhere.
@@ -144,6 +150,10 @@ const TUFT_AREA: float = 512.0 * 512.0
 ## the dirt, under the house.
 @export_range(-1, 3, 1) var house_wall: int = -1
 
+## The house standing on the lot, in world x/z (the backyard's HouseBuilder sets it, with the
+## region the whole lot): beds, grass and trees go all round it and keep off it, and a game
+## starts on one of its four sides. Empty: the yard is the region, beside the house or not.
+var house_footprint: Rect2 = Rect2()
 var _terrain: OpenTerrain
 var _center: Vector3
 var _half: Vector3
@@ -167,6 +177,8 @@ var _built: bool = false
 var _beds: Array[Dictionary] = []
 var _seed_value: int = 0
 var _laid_out: bool = false
+## The open ground a game starts on (get_open_rect), picked once.
+var _open_rect: Rect2 = Rect2()
 ## Every plant and grass tuft as fuel for fire (FireSystem): keyed Vector2i(drawn, instance).
 ## The keys burnt, for the save.
 var _fuel: FuelGrid
@@ -210,7 +222,7 @@ func _fill_beds() -> void:
 		_seed_value += randi() % 1000000
 	var layout_rng := RandomNumberGenerator.new()
 	layout_rng.seed = _seed_value
-	_beds = lay_out_beds(layout_rng, _bed_yard(), _bed_stays_dry)
+	_beds = lay_out_beds(layout_rng, _bed_yard(), _bed_fits, _bed_count_scale())
 	_laid_out = true
 	var solids: Array[Dictionary] = []
 	var footings: Array[Dictionary] = []
@@ -288,16 +300,19 @@ static func bed_rect(bed: Dictionary) -> Rect2:
 ## (keeps_bed_spacing) and `is_open` (a Callable taking the bed's Rect2, when given) allows.
 ## The staple crops go in first, so every game grows them.
 static func lay_out_beds(
-	rng: RandomNumberGenerator, yard: Rect2, is_open: Callable = Callable()
+	rng: RandomNumberGenerator,
+	yard: Rect2,
+	is_open: Callable = Callable(),
+	count_scale: float = 1.0
 ) -> Array[Dictionary]:
 	var beds: Array[Dictionary] = []
 	var rects: Array[Rect2] = []
-	var target: int = rng.randi_range(BED_COUNT_MIN, BED_COUNT_MAX)
+	var target: int = roundi(rng.randi_range(BED_COUNT_MIN, BED_COUNT_MAX) * count_scale)
 	var staples: Array[int] = []
 	for crop: int in BED_STAPLES:
 		staples.insert(rng.randi_range(0, staples.size()), crop)
 	var tries: int = 0
-	while beds.size() < target and tries < BED_TRIES:
+	while beds.size() < target and tries < roundi(BED_TRIES * count_scale):
 		tries += 1
 		var crop: int = (
 			staples[beds.size()]
@@ -425,6 +440,32 @@ func _bed_yard() -> Rect2:
 		fence.size.z / _s
 	)
 	return yard.grow(-BED_FENCE_MARGIN)
+
+
+## Whether a bed (real metres from the garden's centre) may stand there: out of the water, and
+## round a house, clear of it by the path.
+func _bed_fits(rect: Rect2) -> bool:
+	if _surrounds_house():
+		var house := Rect2(
+			(house_footprint.position - Vector2(_center.x, _center.z)) / _s,
+			house_footprint.size / _s
+		)
+		if rect.intersects(house.grow(BED_HOUSE_CLEAR)):
+			return false
+	return _bed_stays_dry(rect)
+
+
+## How many times the usual number of beds this garden gets: more on a lot round a house.
+func _bed_count_scale() -> float:
+	if not _surrounds_house():
+		return 1.0
+	var area: float = (region.get_area() - house_footprint.get_area()) / (_s * _s)
+	return clampf(area / BED_AREA, 1.0, BED_COUNT_SCALE_MAX)
+
+
+## Whether the garden is a lot with the house standing on it (house_footprint).
+func _surrounds_house() -> bool:
+	return house_footprint.has_area() and region.has_area()
 
 
 ## Whether a bed's ground (real metres from the garden's centre) is out of the ponds and the
@@ -1262,7 +1303,10 @@ func _rod(st: SurfaceTool, from: Vector3, to: Vector3, radius: float) -> void:
 func _tuft_count() -> int:
 	if not region.has_area():
 		return grass_tufts
-	return roundi(grass_tufts * region.get_area() / TUFT_AREA)
+	var area: float = region.get_area()
+	if _surrounds_house():
+		area -= house_footprint.get_area()
+	return roundi(grass_tufts * area / TUFT_AREA)
 
 
 func _build_lawn() -> void:
@@ -1275,7 +1319,7 @@ func _build_lawn() -> void:
 		var x: float = _center.x + _rng.randf_range(-_half.x + margin, _half.x - margin)
 		var z: float = _center.z + _rng.randf_range(-_half.z + margin, _half.z - margin)
 		var spot := Vector3(x, 0.0, z)
-		if _in_any_bed(spot, 0.12 * _s):
+		if _in_any_bed(spot, 0.12 * _s) or house_footprint.has_point(Vector2(x, z)):
 			continue
 		spot.y = _dirt_height(spot) - 0.05
 		# The height knows nothing of what the caves cut open (a sinkhole, a ravine, a cave
@@ -1587,8 +1631,37 @@ func _build_fence() -> void:
 
 ## The yard: open ground under the sky (MapInfo.open_area).
 func get_open_rect() -> Rect2:
+	if _surrounds_house():
+		if not _open_rect.has_area():
+			_open_rect = _pick_open_side()
+		return _open_rect
 	var box: AABB = _yard_box()
 	return Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
+
+
+## One side of the house, inside the fence, picked from the seed with the bigger ones likelier:
+## the ground in front of it, behind it or past either end.
+func _pick_open_side() -> Rect2:
+	var fence: AABB = _fence_box()
+	var lot := Rect2(fence.position.x, fence.position.z, fence.size.x, fence.size.z)
+	var house: Rect2 = house_footprint.grow(HOUSE_CLEARANCE * _s)
+	var sides: Array[Rect2] = [
+		Rect2(house.end.x, lot.position.y, lot.end.x - house.end.x, lot.size.y),
+		Rect2(lot.position.x, lot.position.y, house.position.x - lot.position.x, lot.size.y),
+		Rect2(lot.position.x, lot.position.y, lot.size.x, house.position.y - lot.position.y),
+		Rect2(lot.position.x, house.end.y, lot.size.x, lot.end.y - house.end.y),
+	]
+	var total: float = 0.0
+	for side: Rect2 in sides:
+		total += maxf(side.get_area(), 0.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _seed_value + 3
+	var pick: float = rng.randf() * total
+	for side: Rect2 in sides:
+		pick -= maxf(side.get_area(), 0.0)
+		if pick <= 0.0 and side.has_area():
+			return side
+	return sides[0]
 
 
 ## Where the chain-link runs: round the play bounds, or, with the house beside the yard, round
@@ -1746,8 +1819,14 @@ func _too_near_house(spot: Vector3) -> bool:
 	var reach: float = (CANOPY_SPREAD + CANOPY_RADIUS_MAX + HOUSE_CLEARANCE) * _s
 	var low := Vector2(_center.x - _half.x, _center.z - _half.z)
 	var high := Vector2(_center.x + _half.x, _center.z + _half.z)
-	if house_wall < 0:
+	if house_wall < 0 and not _surrounds_house():
 		return spot.x < low.x + reach
+	if _surrounds_house():
+		var inside := Vector2(
+			clampf(spot.x, house_footprint.position.x, house_footprint.end.x),
+			clampf(spot.z, house_footprint.position.y, house_footprint.end.y)
+		)
+		return inside.distance_to(Vector2(spot.x, spot.z)) < reach
 	# The house: beyond the yard's side on house_wall, as long as the yard is along it.
 	var far: float = 1.0e7
 	var house: Rect2

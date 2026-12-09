@@ -37,8 +37,10 @@ Play
   the house, a 6.4 to 7.2 m yard in front of it, 2.5 to 3.5 m of ground behind it and 2 to
   3 m past each end, all rolled per world (a 1-bed world builds about 31,000 chunks, a 3-bed
   one up to about 48,000; the old fixed map built 9,000, and what is not built when the game
-  starts builds behind play), the crawlspace is its footprint and the fenced yard is as long
-  as the house. Rain falls everywhere but on and under the house. A hatch at the
+  starts builds behind play), the crawlspace is its footprint, and the garden is the whole lot
+  round the house, fenced along its edge: beds (more of them on a bigger lot, a path kept
+  round the house), the lawn's grass and the trees on all four sides, and a game starts on
+  one of them. Rain falls everywhere but on and under the house. A hatch at the
   foot of the house leads in under it, into the crawlspace: dim and dusty, with the joists
   overhead, the piers, ducts and pipes, and more debris under a bigger house. A strip of
   subfloor has rotted away along the living room's back wall, so a bug that climbs the
