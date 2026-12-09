@@ -49,6 +49,8 @@ const END_MARGIN: float = 0.8
 const YARD_MIN: float = 6.4
 const YARD_MAX: float = 7.2
 const DRY_MARGIN: float = 0.2
+## Frames between looks at whether the camera is in the house (for the lamp's shadows).
+const SHADOW_CHECK_FRAMES: int = 10
 
 @export var crawlspace_path: NodePath = ^"../Crawlspace"
 @export var garden_path: NodePath = ^"../Garden"
@@ -83,6 +85,11 @@ var _ceiling_y: float = 0.0
 var _wall: float = 0.0
 var _materials: Dictionary = {}
 var _terrarium_terrain: TerrariumTerrain
+## The living room's lamp, whose shadows are drawn only while the camera is in the house: its
+## reach takes in hundreds of metres of terrain round the house, and its six-sided shadow map
+## would draw all of it again every frame.
+var _shadow_lamp: OmniLight3D
+var _frame: int = 0
 
 
 func _ready() -> void:
@@ -90,6 +97,16 @@ func _ready() -> void:
 	if plan_the_map:
 		_plan_map()
 	call_deferred("build")
+
+
+func _process(_delta: float) -> void:
+	_frame += 1
+	if _shadow_lamp == null or _frame % SHADOW_CHECK_FRAMES != 0:
+		return
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	_shadow_lamp.shadow_enabled = (
+		camera != null and get_inside().grow(_wall).has_point(camera.global_position)
+	)
 
 
 ## The plan's seed: the world's, so a saved world gets the same house; a scene run straight from
@@ -495,7 +512,8 @@ func _triangle(surface: SurfaceTool, points: Array[Vector3]) -> void:
 # --- Inside -------------------------------------------------------------------------------------
 
 
-## A shaded lamp in the middle of every room's ceiling; the living room's casts shadows.
+## A shaded lamp in the middle of every room's ceiling; the living room's casts shadows while
+## the camera is in the house (_process).
 func _build_lights() -> void:
 	var lights := Node3D.new()
 	lights.name = "Lights"
@@ -518,9 +536,11 @@ func _build_lights() -> void:
 		lamp.light_energy = 2.2 if kind == HousePlan.Kind.LIVING else 1.6
 		lamp.omni_range = maxf(rect.size.x, rect.size.y) * 0.8 * _s
 		lamp.omni_attenuation = 0.8
-		lamp.shadow_enabled = kind == HousePlan.Kind.LIVING
+		lamp.shadow_enabled = false
 		lamp.position = _world(rect.get_center(), _ceiling_y - _floor_y - 0.25 * _s)
 		lights.add_child(lamp)
+		if kind == HousePlan.Kind.LIVING:
+			_shadow_lamp = lamp
 		var shade := MeshInstance3D.new()
 		shade.name = "LampShade"
 		shade.mesh = mesh

@@ -74,6 +74,10 @@ public:
 	Ref<Material> terrain_material;
 	bool is_playable_world = true;
 	bool rebuild_on_ready = true;
+	// Main-thread time a frame may spend placing the world build's finished chunks. The loading
+	// screen lowers it once the game is on, so the rest of the map builds behind play without
+	// costing frames (streaming keeps PLACE_BUDGET_USEC).
+	int place_budget_usec = PLACE_BUDGET_USEC;
 	bool auto_rebuild_in_editor = false;
 	bool use_threaded_rebuild = true;
 	int max_concurrent_rebuild_tasks = 4;
@@ -238,6 +242,8 @@ public:
 	bool get_is_playable_world() const { return is_playable_world; }
 	void set_rebuild_on_ready(bool v) { rebuild_on_ready = v; }
 	bool get_rebuild_on_ready() const { return rebuild_on_ready; }
+	void set_place_budget_usec(int p_value) { place_budget_usec = MAX(p_value, 500); }
+	int get_place_budget_usec() const { return place_budget_usec; }
 	void set_auto_rebuild_in_editor(bool v) { auto_rebuild_in_editor = v; }
 	bool get_auto_rebuild_in_editor() const { return auto_rebuild_in_editor; }
 	void set_use_threaded_rebuild(bool v) { use_threaded_rebuild = v; }
@@ -294,6 +300,9 @@ protected:
 	std::vector<Vector3i> world_build_queue;
 	std::vector<std::unique_ptr<BuildJob>> world_build_tasks;
 	Ref<TerrainSettings> world_build_settings;
+	// The world build's summary for its log line, worked out when it starts (behind the loading
+	// screen): working it out at the end sampled the whole map in one frame of play.
+	String world_build_summary;
 	Vector3i world_build_grid;
 	int world_build_total = 0;
 	int world_build_placed = 0;
@@ -333,7 +342,7 @@ protected:
 	void build_chunk_at(const Vector3i &chunk_coordinate, const Ref<ChunkBuildResult> &result,
 			const Ref<TerrainSettings> &settings);
 	void log_rebuild_complete(int chunk_count, const Ref<TerrainSettings> &settings, const Vector3i &grid_dimensions,
-			int64_t elapsed_ms);
+			int64_t elapsed_ms, const String &p_summary);
 	void deferred_rebuild();
 	bool use_threaded() const;
 	void queue_every_chunk();

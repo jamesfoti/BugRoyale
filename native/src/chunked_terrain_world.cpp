@@ -295,6 +295,7 @@ void ChunkedTerrainWorld::begin_build() {
 	clear_chunks();
 	world_build_settings = _make_settings_snapshot();
 	world_build_grid = _get_grid_dimensions();
+	world_build_summary = _world_summary(world_build_settings);
 	mark_deep_chunks(world_build_settings, world_build_grid);
 	configure_liquids(world_build_settings, world_build_grid);
 	queue_every_chunk();
@@ -391,7 +392,7 @@ bool ChunkedTerrainWorld::job_done(BuildJob *job) {
 }
 
 void ChunkedTerrainWorld::poll_world_build() {
-	uint64_t deadline = ticks_usec() + PLACE_BUDGET_USEC;
+	uint64_t deadline = ticks_usec() + (uint64_t)place_budget_usec;
 	for (size_t i = 0; i < world_build_tasks.size();) {
 		if (ticks_usec() >= deadline) {
 			break;
@@ -417,7 +418,8 @@ void ChunkedTerrainWorld::poll_world_build() {
 		return;
 	}
 	log_rebuild_complete((int)chunks.size(), world_build_settings, world_build_grid,
-			(int64_t)Time::get_singleton()->get_ticks_msec() - world_build_started_msec);
+			(int64_t)Time::get_singleton()->get_ticks_msec() - world_build_started_msec, world_build_summary);
+	world_build_summary = String();
 	world_building = false;
 	world_build_settings.unref();
 	build_focus.clear();
@@ -951,7 +953,7 @@ void ChunkedTerrainWorld::rebuild_all_sync(const Ref<TerrainSettings> &settings,
 		build_chunk_at(job.chunk_coordinates[i], job.results[i], settings);
 	}
 	log_rebuild_complete((int)chunks.size(), settings, grid_dimensions,
-			(int64_t)(Time::get_singleton()->get_ticks_msec() - start));
+			(int64_t)(Time::get_singleton()->get_ticks_msec() - start), _world_summary(settings));
 	int count = (int)job.chunk_coordinates.size();
 	emit_signal("build_progress", count * 2, count * 2);
 	emit_signal("built");
@@ -987,11 +989,11 @@ void ChunkedTerrainWorld::build_chunk_at(const Vector3i &chunk_coordinate, const
 }
 
 void ChunkedTerrainWorld::log_rebuild_complete(int chunk_count, const Ref<TerrainSettings> &settings,
-		const Vector3i &grid_dimensions, int64_t elapsed_ms) {
+		const Vector3i &grid_dimensions, int64_t elapsed_ms, const String &p_summary) {
 	String line = "[" + _get_world_log_name() + "] Rebuilt " + itos(chunk_count) + " chunks (" +
 			itos(settings->cells_per_axis) + " cells/axis, " + itos(grid_dimensions.x) + String::utf8("×") +
 			itos(grid_dimensions.y) + String::utf8("×") + itos(grid_dimensions.z) + " grid) in " + itos(elapsed_ms) +
-			" ms" + _world_summary(settings);
+			" ms" + p_summary;
 	UtilityFunctions::print(line);
 }
 
@@ -2123,6 +2125,7 @@ void ChunkedTerrainWorld::_bind_methods() {
 	ADD_GROUP("Runtime", "");
 	CTW_BIND(is_playable_world, BOOL, PROPERTY_HINT_NONE, "")
 	CTW_BIND(rebuild_on_ready, BOOL, PROPERTY_HINT_NONE, "")
+	CTW_BIND(place_budget_usec, INT, PROPERTY_HINT_RANGE, "500,20000,100,suffix:usec")
 	CTW_BIND(auto_rebuild_in_editor, BOOL, PROPERTY_HINT_NONE, "")
 	CTW_BIND(use_threaded_rebuild, BOOL, PROPERTY_HINT_NONE, "")
 	CTW_BIND(max_concurrent_rebuild_tasks, INT, PROPERTY_HINT_RANGE, "1,8,1")

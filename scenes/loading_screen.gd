@@ -21,6 +21,11 @@ const DEFAULT_GAME_SCENE_PATH: String = "res://scenes/garden.tscn"
 ## The bar is one scale: the scene's asset load fills this much of it, the map's build the
 ## rest, so it never runs backwards between the two.
 const ASSET_SHARE: int = 20
+## Microseconds a frame may spend placing built terrain once the game is on: the rest of the
+## map builds behind play this slowly so it does not cost frames (behind the screen it takes
+## ChunkedTerrainWorld.PLACE_BUDGET_USEC, 8 ms, and the bigger backyards held a minute's play
+## at 30 frames a second while they finished).
+const PLAY_PLACE_BUDGET_USEC: int = 2500
 
 static var pending_scene_path: String = ""
 ## Game mode to start on the next loaded map (see ModeCatalog); empty = free roam.
@@ -187,6 +192,9 @@ func _process(_delta: float) -> void:
 			return
 		_leaving = true
 		_set_progress(100, "Building terrain")
+		for terrain: ChunkedTerrainWorld in _terrains:
+			if is_instance_valid(terrain):
+				terrain.place_budget_usec = PLAY_PLACE_BUDGET_USEC
 	_frames_since_start += 1
 	if _frames_since_start > 5:
 		queue_free()
