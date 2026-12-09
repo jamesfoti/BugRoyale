@@ -120,7 +120,8 @@ func _roll_seed() -> int:
 
 
 ## Plans the house and lays the map out round it: the terrain's size, the crawlspace's region,
-## the garden's yard and where the lakes may not go. Runs before the others are ready.
+## the garden's yard, where the lakes may not go and the bare soil under the house. Runs before
+## the others are ready.
 func _plan_map() -> void:
 	var terrain: OpenTerrain = get_node_or_null(terrain_path) as OpenTerrain
 	var crawlspace: CrawlspaceBuilder = get_node_or_null(crawlspace_path) as CrawlspaceBuilder
@@ -156,6 +157,15 @@ func _plan_map() -> void:
 			house.end.x, house.position.y, middle.x + half.x - house.end.x, size.y
 		)
 	terrain.dry_areas = [house.grow(DRY_MARGIN * scale_value)]
+	# Bare soil under the house: nothing green grows where the sun never reaches. The ground's
+	# material is this map's own copy, so the scene's stays as it was.
+	var ground: ShaderMaterial = terrain.terrain_material as ShaderMaterial
+	if ground != null:
+		ground = ground.duplicate() as ShaderMaterial
+		ground.set_shader_parameter(
+			"bare_rect", Vector4(house.position.x, house.position.y, house.end.x, house.end.y)
+		)
+		terrain.terrain_material = ground
 
 
 func build() -> void:
