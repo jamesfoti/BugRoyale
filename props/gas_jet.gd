@@ -34,7 +34,16 @@ static func create(
 	return jet
 
 
+## The middle of the jet and how far round it plants catch fire (FireSystem); nothing once out.
+func get_fire_reach() -> Vector4:
+	if not _burning:
+		return Vector4.ZERO
+	var middle: Vector3 = global_position - global_basis.z * length * 0.5
+	return Vector4(middle.x, middle.y, middle.z, length * 0.5 + radius)
+
+
 func _ready() -> void:
+	add_to_group(FireSystem.SOURCE_GROUP)
 	# The jet runs along the node's -Z.
 	look_at(
 		global_position + direction,

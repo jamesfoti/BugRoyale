@@ -8,6 +8,8 @@ extends Node3D
 @export var flicker_strength: float = 0.22
 @export var cast_shadows: bool = false
 @export_range(0.0, 10.0, 0.01) var light_attenuation: float = 0.85
+## How far round the flame a plant catches fire (FireSystem), in metres.
+@export var fire_reach: float = 1.2
 
 var _lit: bool = false
 var _base_light_energy: float = 2.5
@@ -21,6 +23,7 @@ var _flicker_time: float = 0.0
 
 
 func _ready() -> void:
+	add_to_group(FireSystem.SOURCE_GROUP)
 	_base_light_energy = light_energy
 	_hide_legacy_flame_cone()
 	_snap_flame_anchor()
@@ -40,6 +43,15 @@ func _process(delta: float) -> void:
 
 func is_lit() -> bool:
 	return _lit
+
+
+## Where the flame is and how far it sets plants alight (FireSystem); nothing while unlit or
+## put away.
+func get_fire_reach() -> Vector4:
+	if not _lit or not is_visible_in_tree():
+		return Vector4.ZERO
+	var flame: Vector3 = _flame_anchor.global_position
+	return Vector4(flame.x, flame.y, flame.z, fire_reach)
 
 
 func set_lit(enabled: bool) -> void:

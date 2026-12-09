@@ -13,6 +13,10 @@ extends Node
 signal fired(explosion_radius: float)
 
 const SHOOT_ACTION: StringName = &"shoot"
+## An explosive shot sets plants alight this many times its blast radius out, each with this
+## chance (FireSystem).
+const BLAST_FIRE_REACH: float = 2.0
+const BLAST_FIRE_CHANCE: float = 0.7
 const ShootProjectileVisualScene: PackedScene = preload("res://combat/shoot_projectile_visual.tscn")
 
 const WEAPON_FIRE_PROFILE: Dictionary = {
@@ -319,6 +323,10 @@ func _apply_shot_impact(
 	_apply_splash_damage(hit_position, explosion_radius, hit_damage, direct_hit)
 	if digs:
 		_apply_terrain_explosion(hit_position, explosion_radius)
+		# The blast sets the plants round its crater alight (not in the rain).
+		FireSystem.ignite_at(
+			get_tree(), hit_position, explosion_radius * BLAST_FIRE_REACH, BLAST_FIRE_CHANCE
+		)
 	if not lightweight_impacts:
 		_spawn_explosion_effect(hit_position, explosion_radius)
 

@@ -146,6 +146,8 @@ var cycle: DayCycle
 ## Rain and storms over the world (Weather), and its pools while it is not running.
 var weather: Weather
 var weather_state: Dictionary = {}
+## What burnt (FireSystem), kept for the save while the fire system is not there.
+var fire_state: Dictionary = {}
 var director: HordeDirector
 var stock: MaterialStock = MaterialStock.new()
 var brood: ColonyBrood = ColonyBrood.new()
@@ -1287,7 +1289,13 @@ func _snapshot_state() -> Dictionary:
 		"carried": carried.duplicate(),
 		"farm": farm.export_state() if farm != null else farm_state,
 		"weather": weather.export_state() if weather != null else weather_state,
+		"fire": _fire_state(),
 	}
+
+
+func _fire_state() -> Dictionary:
+	var fires: FireSystem = FireSystem.find(get_tree()) if is_inside_tree() else null
+	return fires.export_state() if fires != null else fire_state
 
 
 func _apply_state(state: Dictionary) -> void:
@@ -1321,5 +1329,9 @@ func _apply_state(state: Dictionary) -> void:
 	weather_state = state.get("weather", weather_state)
 	if weather != null and state.has("weather"):
 		weather.import_state(weather_state)
+	fire_state = state.get("fire", fire_state)
+	var fires: FireSystem = FireSystem.find(get_tree()) if is_inside_tree() else null
+	if fires != null and state.has("fire"):
+		fires.import_state(fire_state)
 	if cycle != null:
 		cycle.set_time(time)

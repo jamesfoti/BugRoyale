@@ -288,6 +288,7 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_damageable.gd` | Health rules: team immunity, the no-team case, dying once, kill credit, the host-only authority gate, revive |
 | `test_horde_director.gd` | The noise meter: what fills it, how it fades, bot shots at a fraction, hordes on a full meter, after a lull and during a finale, growth up to the cap |
 | `test_material_stock.gd` | The pickaxe stock: a carve pays out by material, a build spends it (the map's ground is dirt), never negative, and a build needs half its voxels in hand |
+| `test_fire.gd` | Fire in the vegetation: the fuel grid finds what is in reach and forgets what is spent, a fire runs through plants standing close and stops at a gap, nothing catches in the rain and the rain puts a fire out, and what burnt comes back from a save |
 | `test_weather.gd` | The weather: a world's forecast is the same for the same seed and moment and starts dry, showers build and fade inside their spells with about half the spells wet and some showers storms, and rain water runs downhill to the bottom of a hollow |
 | `test_day_cycle.gd` | The day cycle's clock: daylight by the hour, twilight, dusk and dawn crossings, the time to the next change, where the sun stands |
 | `test_world_save.gd` | Worlds on disk: a save round-trips with its voxel keys, seed and summary; delete removes it; nothing is written while saving is off |
@@ -708,6 +709,19 @@ falls in, and the water runs on down the tunnel. A pour on ground that has never
 for its liquid cells and waits a few seconds for them. Once the rain stops the pools dry over
 about seven minutes. The terrain does not keep its liquids, so the pools go into the world's save
 and are poured back when it loads. The status line says Rain or Storm.
+
+**Fire.** Vegetation burns (`FireSystem`, in every match). What can burn is filed by its owner
+on a grid (`FuelGrid`): the garden's plants and lawn grass, the terrarium's moss, ferns, nerve
+plants and tree leaves (not its mushrooms, rocks or logs), and Burrow's crops. Things alight
+light the fuel in their reach now and then: a lit torch held into a plant, a burning gas jet or
+gas pool, and an explosive shot (grenade or rocket) sets alight what stands round its crater,
+out to twice its blast. A plant that catches is charred at once (black, burnt down to a stub)
+and burns for 4 to 7 seconds under a flame its own size, setting alight now and then the plants
+within its reach, so a fire runs through a lawn or a bed and dies where the plants stand too far
+apart; a crop that burns is destroyed and leaves its seeds. Bugs in a flame burn (8 a second).
+While it rains nothing catches and what burns goes out within a second or two, and a plant
+standing in water does not burn. The flames run on every machine, the burns are the host's, and
+Burrow saves what burnt.
 
 ### Loading a map
 

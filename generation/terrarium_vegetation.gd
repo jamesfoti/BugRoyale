@@ -41,6 +41,12 @@ const FERN_TINTS: Array[Color] = [
 const BARK_COLOR: Color = Color(0.3, 0.22, 0.15)
 const DRIFTWOOD_COLOR: Color = Color(0.46, 0.37, 0.27)
 const ROCK_COLOR: Color = Color(0.32, 0.35, 0.4)
+## What burns (FireSystem): these kinds; a burnt one's colour and what is left of its shape
+## (across, up, across); and the fuel grid's cells, in metres.
+const FLAMMABLE: Array[StringName] = [&"Moss", &"Ferns", &"NervePlants", &"Canopy"]
+const CHAR_COLOR := Color(0.07, 0.06, 0.05)
+const CHARRED_SHAPE := Vector3(0.8, 0.3, 0.8)
+const FUEL_CELL: float = 12.0
 
 var _rng := RandomNumberGenerator.new()
 var _terrain: TerrariumTerrain
@@ -59,6 +65,9 @@ var _cell_size: float = 32.0
 ## Boxes of fine chunks that landed, each with the physics steps left before its plants
 ## are probed.
 var _refined: Array[Dictionary] = []
+## The burnable plants as fuel, keyed [patch key, instance]; the keys burnt, for the save.
+var _fuel: FuelGrid
+var _burnt: Array = []
 
 
 ## Configures a garden for a terrain; add it to the tree, then call grow().
@@ -117,6 +126,7 @@ func grow() -> void:
 		_commit_patch(patch)
 		total += patch.transforms.size()
 	_index_cells()
+	_file_fuel()
 	if _terrain.has_signal("brush_applied"):
 		_terrain.brush_applied.connect(_on_brush_applied)
 	if _terrain.has_signal("ground_placed"):
@@ -248,6 +258,7 @@ func _patch(key: StringName, mesh: Mesh, material: Material, shadows: bool) -> P
 	if _patches.has(key):
 		return _patches[key]
 	var patch := Patch.new()
+	patch.key = key
 	patch.source = StringName(String(key).to_snake_case())
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -692,6 +703,8 @@ func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 
 func _clear_instance(patch: Patch, index: int) -> void:
 	patch.radii[index] = -1.0
+	if _fuel != null:
+		_fuel.spend([patch.key, index])
 	patch.multimesh_instance.multimesh.set_instance_transform(
 		index, Transform3D(Basis.from_scale(Vector3.ZERO), patch.transforms[index].origin)
 	)
@@ -705,6 +718,63 @@ func _remove_prop(prop: Prop) -> void:
 	if canopy != null:
 		for index: int in prop.canopy_indices:
 			_clear_instance(canopy, index)
+
+
+# --- Fire ---------------------------------------------------------------------------------------
+
+
+## Files every plant of a burnable kind as fuel: the middle of its leaves, its flame as wide
+## as it is.
+func _file_fuel() -> void:
+	_fuel = FuelGrid.new(FUEL_CELL)
+	_burnt.clear()
+	if not is_in_group(FireSystem.FUEL_GROUP):
+		add_to_group(FireSystem.FUEL_GROUP)
+	for key: StringName in FLAMMABLE:
+		var patch: Patch = _patches.get(key)
+		if patch == null:
+			continue
+		var shape: AABB = patch.multimesh_instance.multimesh.mesh.get_aabb()
+		for index: int in patch.transforms.size():
+			if patch.radii[index] < 0.0:
+				continue
+			var transform: Transform3D = patch.transforms[index]
+			var stretch: Vector3 = transform.basis.get_scale()
+			var across: float = maxf(shape.size.x * stretch.x, shape.size.z * stretch.z)
+			_fuel.add([key, index], transform * shape.get_center(), across * 0.5)
+
+
+func fuel_name() -> String:
+	return "terrarium"
+
+
+func is_fuel_ready() -> bool:
+	return _fuel != null
+
+
+func fuel_near(at: Vector3, reach: float) -> Array[Dictionary]:
+	return _fuel.near(at, reach) if _fuel != null else [] as Array[Dictionary]
+
+
+## Chars a plant: black, and burnt down to a stub.
+func burn_fuel(key: Variant) -> void:
+	if _fuel == null or not key is Array or not _fuel.spend(key):
+		return
+	var patch: Patch = _patches.get((key as Array)[0])
+	var index: int = (key as Array)[1]
+	if patch == null or index >= patch.transforms.size():
+		return
+	var transform: Transform3D = patch.transforms[index]
+	transform.basis = transform.basis * Basis.from_scale(CHARRED_SHAPE)
+	patch.transforms[index] = transform
+	patch.colors[index] = CHAR_COLOR
+	patch.multimesh_instance.multimesh.set_instance_transform(index, transform)
+	patch.multimesh_instance.multimesh.set_instance_color(index, CHAR_COLOR)
+	_burnt.append(key)
+
+
+func burnt_fuel() -> Array:
+	return _burnt.duplicate()
 
 
 # --- Following the fine ground -----------------------------------------------------------
@@ -1119,6 +1189,8 @@ func _make_branch_mesh(segments: Array[Segment], sides: int) -> ArrayMesh:
 
 ## All instances of one plant kind: a MultiMesh plus the data needed to clear them later.
 class Patch:
+	## The name it is filed under ("Moss", "Canopy", ...).
+	var key: StringName
 	## The plant's name for Crops.SOURCES ("ferns", "moss", ...).
 	var source: StringName
 	var multimesh_instance: MultiMeshInstance3D

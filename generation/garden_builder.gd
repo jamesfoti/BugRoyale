@@ -50,6 +50,11 @@ const CANOPY_SPREAD: float = 1.6
 const CANOPY_RADIUS_MAX: float = 3.0
 ## How far a tree's canopy stays from the house's wall line, in real metres: past the eaves.
 const HOUSE_CLEARANCE: float = 0.5
+## A burnt plant: its colour, and what is left of its shape (across, up, across).
+const CHAR_COLOR := Color(0.07, 0.06, 0.05)
+const CHARRED_SHAPE := Vector3(0.8, 0.3, 0.8)
+## The fuel grid's cells, in real metres (about a fire's reach).
+const FUEL_CELL: float = 0.4
 ## The lip turned in around the top of a bed, and how far the soil sits below the rim.
 const RIM_LIP: float = 0.03
 const SOIL_DROP: float = 0.06
@@ -156,12 +161,17 @@ var _built: bool = false
 var _beds: Array[Dictionary] = []
 var _seed_value: int = 0
 var _laid_out: bool = false
+## Every plant and grass tuft as fuel for fire (FireSystem): keyed Vector2i(drawn, instance).
+## The keys burnt, for the save.
+var _fuel: FuelGrid
+var _burnt: Array = []
 
 
 func _ready() -> void:
 	add_to_group("map_ceiling")
 	add_to_group("map_bounds")
 	add_to_group("garden")
+	add_to_group(FireSystem.FUEL_GROUP)
 	_lay_lawn()
 	_fill_beds()
 	call_deferred("build")
@@ -521,6 +531,7 @@ func build() -> void:
 		_build_bed(beds, _beds[index], index + 1)
 	_commit_plantings()
 	_build_lawn()
+	_file_fuel()
 	if house_wall < 0:
 		_build_house()
 	_build_fence()
@@ -1294,7 +1305,8 @@ func _build_lawn() -> void:
 ## under it is now air. Each is reported destroyed (Crops), and may leave a seed in Burrow.
 func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 	var reach: float = radius + PLANT_CLEAR_MARGIN
-	for drawn: Array in _drawn_plants:
+	for drawn_index: int in _drawn_plants.size():
+		var drawn: Array = _drawn_plants[drawn_index]
 		var multimesh: MultiMesh = drawn[0]
 		var transforms: Array = drawn[1]
 		var source: StringName = drawn[2]
@@ -1310,7 +1322,63 @@ func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 			transform = Transform3D(Basis.from_scale(Vector3.ZERO), transform.origin)
 			transforms[index] = transform
 			multimesh.set_instance_transform(index, transform)
+			if _fuel != null:
+				_fuel.spend(Vector2i(drawn_index, index))
 			Crops.report_destroyed(get_tree(), source, transform.origin)
+
+
+# --- Fire ---------------------------------------------------------------------------------------
+
+
+## Files every plant and grass tuft as fuel: the middle of its leaves, and its flame as wide as
+## it is.
+func _file_fuel() -> void:
+	_fuel = FuelGrid.new(FUEL_CELL * structure_scale)
+	_burnt.clear()
+	for drawn_index: int in _drawn_plants.size():
+		var drawn: Array = _drawn_plants[drawn_index]
+		var shape: AABB = (drawn[0] as MultiMesh).mesh.get_aabb()
+		var transforms: Array = drawn[1]
+		for index: int in transforms.size():
+			var transform: Transform3D = transforms[index]
+			if transform.basis.x == Vector3.ZERO:
+				continue
+			var stretch: Vector3 = transform.basis.get_scale()
+			var across: float = maxf(shape.size.x * stretch.x, shape.size.z * stretch.z)
+			var middle: Vector3 = transform * shape.get_center()
+			_fuel.add(Vector2i(drawn_index, index), middle, across * 0.5)
+
+
+func fuel_name() -> String:
+	return "garden"
+
+
+func is_fuel_ready() -> bool:
+	return _fuel != null
+
+
+func fuel_near(at: Vector3, reach: float) -> Array[Dictionary]:
+	return _fuel.near(at, reach) if _fuel != null else [] as Array[Dictionary]
+
+
+## Chars a plant: black, and burnt down to a stub.
+func burn_fuel(key: Variant) -> void:
+	if _fuel == null or not key is Vector2i or not _fuel.spend(key):
+		return
+	var place: Vector2i = key
+	var drawn: Array = _drawn_plants[place.x]
+	var multimesh: MultiMesh = drawn[0]
+	var transforms: Array = drawn[1]
+	var transform: Transform3D = transforms[place.y]
+	transform.basis = transform.basis * Basis.from_scale(CHARRED_SHAPE)
+	transforms[place.y] = transform
+	multimesh.set_instance_transform(place.y, transform)
+	multimesh.set_instance_color(place.y, CHAR_COLOR)
+	_burnt.append(place)
+
+
+func burnt_fuel() -> Array:
+	return _burnt.duplicate()
 
 
 ## The beds' footprints in world space ({"center": Vector3, "length", "width", "along_z"}), for

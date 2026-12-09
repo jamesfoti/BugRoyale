@@ -72,6 +72,7 @@ func begin(mode: GameMode, cycle: DayCycle, state: Dictionary) -> void:
 	if _cycle != null:
 		_cycle.dawn.connect(_on_dawn)
 	add_to_group(Crops.DESTROYED_GROUP)
+	add_to_group(FireSystem.FUEL_GROUP)
 	var terrain: ChunkedTerrainWorld = _mode.map.editable_terrain() if _mode.map != null else null
 	if terrain != null:
 		terrain.brush_applied.connect(_on_brush_applied)
@@ -89,6 +90,50 @@ func _exit_tree() -> void:
 
 func plants() -> Array[CropPlant]:
 	return _plants
+
+
+# --- Fire (FireSystem) ---------------------------------------------------------------------------
+
+
+func fuel_name() -> String:
+	return "farm"
+
+
+func is_fuel_ready() -> bool:
+	return true
+
+
+## The crops whose flame would reach within `reach` of a point: a flame as wide as a quarter of
+## the plant's height (or its stalk), keyed by the plant's instance id.
+func fuel_near(at: Vector3, reach: float) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for crop_plant: CropPlant in _plants:
+		if not is_instance_valid(crop_plant):
+			continue
+		var info: Dictionary = Crops.info(crop_plant.kind)
+		var size: float = (
+			maxf(float(info["radius"]), float(info["height"]) * 0.25)
+			* maxf(crop_plant.size_share(), 0.2)
+		)
+		var centre: Vector3 = crop_plant.centre()
+		if centre.distance_to(at) <= reach + size:
+			found.append({"key": crop_plant.get_instance_id(), "at": centre, "size": size})
+	return found
+
+
+## A crop that catches burns down (the host's to decide, as every crop's end is).
+func burn_fuel(key: Variant) -> void:
+	if not Authority.is_host() or _mode == null or _mode.match_over:
+		return
+	for crop_plant: CropPlant in _plants:
+		if is_instance_valid(crop_plant) and crop_plant.get_instance_id() == key:
+			destroy(crop_plant, true)
+			return
+
+
+## Burnt crops are gone from the farm's own state: nothing more to save.
+func burnt_fuel() -> Array:
+	return []
 
 
 func seeds() -> Array[CropSeed]:
@@ -478,16 +523,21 @@ func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 		destroy(crop_plant)
 
 
-## Destroys a planted crop: it leaves its seeds where it stood (more once grown).
-func destroy(crop_plant: CropPlant) -> void:
+## Destroys a planted crop (dug out, blasted, or burnt): it leaves its seeds where it stood
+## (more once grown).
+func destroy(crop_plant: CropPlant, burnt: bool = false) -> void:
 	var count: int = DUG_OUT_SEEDS.y if crop_plant.is_grown() else DUG_OUT_SEEDS.x
 	for index: int in count:
 		var beside := Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
 		_drop_seed_at(crop_plant.global_position + beside, crop_plant.kind)
 	_mode.announce(
 		(
-			"A %s was destroyed; it left %s."
-			% [Crops.name_of(crop_plant.kind), "its seeds" if count > 1 else "a seed"]
+			"A %s %s; it left %s."
+			% [
+				Crops.name_of(crop_plant.kind),
+				"burnt down" if burnt else "was destroyed",
+				"its seeds" if count > 1 else "a seed"
+			]
 		),
 		3.0
 	)

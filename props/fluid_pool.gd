@@ -83,7 +83,16 @@ func _ready() -> void:
 		light.omni_range = 14.0
 		light.position = Vector3(0.0, 1.5, 0.0)
 		add_child(light)
+		add_to_group(FireSystem.SOURCE_GROUP)
 	_apply_radius()
+
+
+## Burning gas sets the plants round it alight (FireSystem): its middle and its spread so far;
+## nothing for a pool that does not burn, or once it dries.
+func get_fire_reach() -> Vector4:
+	if not burning or _drying >= 0.0:
+		return Vector4.ZERO
+	return Vector4(global_position.x, global_position.y, global_position.z, _radius)
 
 
 func _make_flames() -> GPUParticles3D:

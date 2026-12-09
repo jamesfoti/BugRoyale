@@ -65,6 +65,8 @@ func _begin() -> void:
 	hud.main_menu_pressed.connect(
 		func() -> void: get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
 	)
+	# Fire in the vegetation: the flames on every machine, the burns the host's.
+	FireSystem.attach(get_parent(), map)
 	if Authority.is_host():
 		# The creatures of the map's biomes (none unless its terrain lists some).
 		BiomeCreatures.attach(get_parent(), map.world as OpenTerrain)
