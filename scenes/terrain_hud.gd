@@ -22,6 +22,9 @@ var _debug_refresh_remaining: float = 0.0
 ## Performance breakdown under the FPS line; built in code because the HUD is inlined in
 ## several level scenes.
 var _performance: Label
+## Debug flight's line in the panel, and its badge under the Debug button.
+var _debug_fly: Label
+var _debug_fly_badge: Label
 ## Per-frame sums since the last label refresh, averaged when the labels update.
 var _sampled_frames: int = 0
 var _sampled_frame_ms: float = 0.0
@@ -85,6 +88,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_set_expanded(not _expanded)
 		get_viewport().set_input_as_handled()
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F4:
+		_toggle_debug_fly()
+		get_viewport().set_input_as_handled()
+		return
 	if (
 		_edit_mode != TerrainBrush.EditMode.OFF
 		and InputMap.has_action("brush_shape")
@@ -101,6 +108,26 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif InputMap.has_action("block_size_down") and event.is_action_pressed("block_size_down"):
 		set_block_size(_block_size - 1)
 		get_viewport().set_input_as_handled()
+
+
+## Debug flight for the local bug (GroundPlayer.set_debug_fly): F4 on, F4 off.
+func _toggle_debug_fly() -> void:
+	var player: Node = get_tree().get_first_node_in_group("player")
+	if player == null or not player.has_method("set_debug_fly"):
+		return
+	player.call("set_debug_fly", not bool(player.call("is_debug_flying")))
+	_update_debug_fly_ui()
+
+
+func _update_debug_fly_ui() -> void:
+	var player: Node = get_tree().get_first_node_in_group("player")
+	var flying: bool = (
+		player != null and player.has_method("is_debug_flying") and player.call("is_debug_flying")
+	)
+	_debug_fly.text = (
+		"Debug fly (F4): on. Space up, C down, Shift fast" if flying else "Debug fly (F4): off"
+	)
+	_debug_fly_badge.visible = flying
 
 
 func get_item_menu() -> PlayerItemMenu:
@@ -203,6 +230,7 @@ func _process(delta: float) -> void:
 	_position.text = position_line
 	_update_body_debug_labels()
 	_edit_mode_label.text = _edit_mode_display_text()
+	_update_debug_fly_ui()
 	_queue_layout()
 
 
@@ -210,6 +238,16 @@ func _create_performance_label() -> void:
 	_performance = Label.new()
 	_performance.name = "Performance"
 	_fps.add_sibling(_performance)
+	_debug_fly = Label.new()
+	_debug_fly.name = "DebugFly"
+	_position.add_sibling(_debug_fly)
+	# Under the Debug button, seen with the panel shut too, while debug flight is on.
+	_debug_fly_badge = Label.new()
+	_debug_fly_badge.name = "DebugFlyBadge"
+	_debug_fly_badge.text = "Flying (F4)"
+	_debug_fly_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_debug_fly_badge.visible = false
+	_toggle_button.add_sibling(_debug_fly_badge)
 
 
 func _sample_frame_timing(delta: float) -> void:

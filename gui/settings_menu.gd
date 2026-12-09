@@ -31,6 +31,7 @@ const _CONTROLS_LINES: Array[String] = [
 	"G — Set the queen's egg down and start the colony there (Burrow, while you carry it)",
 	"Esc — Free / capture mouse (or stow item / exit terrain edit)",
 	"F3 — Debug overlay",
+	"F4 — Debug fly: fly anywhere fast (Space up, C down, Shift faster; F4 again to land)",
 	"Ctrl — Toggle terrain focus while editing (stay put, aim with mouse)",
 	"Left click — Shoot (weapon equipped)",
 	"Right click — Aim over the shoulder (any weapon; tap to toggle, hold to aim)",

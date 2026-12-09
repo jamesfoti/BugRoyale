@@ -21,6 +21,13 @@ const _BODY_CENTER_HEIGHT: float = 0.6
 ## Pushing but going nowhere for this long means wedged; the bug gets shoved free.
 const _STUCK_SECONDS: float = 0.75
 
+## Debug flight (F4, see TerrainHud): any bug flies the way a winged one does, at once and much
+## faster, and stays up when it touches the ground until it is switched off.
+const DEBUG_FLY_SPEED: float = 35.0
+const DEBUG_FLY_RUN_SPEED: float = 140.0
+const DEBUG_FLY_VERTICAL_SPEED: float = 25.0
+const DEBUG_FLY_RUN_VERTICAL_SPEED: float = 90.0
+
 @export var terrain: Node3D
 @export var speed: float = 5.0
 @export var run_speed: float = 8.0
@@ -82,6 +89,7 @@ var _climbing: bool = false
 var _detached_time: float = 0.0
 var _last_move_direction: Vector3 = Vector3.ZERO
 var _flying: bool = false
+var _debug_fly: bool = false
 ## A throw waiting for this step (INF for none), and whether the body is still in the air from
 ## one: until it lands its legs steer nothing.
 var _launch: Vector3 = Vector3.INF
@@ -104,6 +112,19 @@ func is_climbing() -> bool:
 
 func is_flying() -> bool:
 	return _flying
+
+
+func is_debug_flying() -> bool:
+	return _debug_fly
+
+
+## Debug flight on or off: on takes off at once; off lets the bug fall.
+func set_debug_fly(enabled: bool) -> void:
+	_debug_fly = enabled
+	if enabled:
+		_start_flight()
+	else:
+		_flying = false
 
 
 func get_surface_up() -> Vector3:
@@ -142,7 +163,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var movement_direction: Vector3 = _get_movement_direction()
-	if _intent.climb_pressed:
+	if _debug_fly and not _flying:
+		# Back up after a respawn or "Stuck?".
+		_start_flight()
+	if _intent.climb_pressed and not _debug_fly:
 		_toggle_climb()
 		if _climbing:
 			# Grabbing a wall mid-flight ends the flight.
@@ -545,14 +569,18 @@ func _start_flight() -> void:
 func _apply_flight(_delta: float, movement_direction: Vector3) -> void:
 	_surface_up = Vector3.UP
 	var horizontal_speed: float = fly_run_speed if _intent.run else fly_speed
+	var vertical_speed: float = fly_vertical_speed
+	if _debug_fly:
+		horizontal_speed = DEBUG_FLY_RUN_SPEED if _intent.run else DEBUG_FLY_SPEED
+		vertical_speed = DEBUG_FLY_RUN_VERTICAL_SPEED if _intent.run else DEBUG_FLY_VERTICAL_SPEED
 	var vertical: float = 0.0
 	if _intent.jump_held:
-		vertical += fly_vertical_speed
+		vertical += vertical_speed
 	if _intent.descend_held:
-		vertical -= fly_vertical_speed
+		vertical -= vertical_speed
 	velocity = movement_direction * horizontal_speed + Vector3.UP * vertical
-	# Touching down without climbing lands the wasp.
-	if is_on_floor() and vertical <= 0.0:
+	# Touching down without climbing lands the wasp (not in debug flight).
+	if is_on_floor() and vertical <= 0.0 and not _debug_fly:
 		_flying = false
 
 

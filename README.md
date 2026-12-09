@@ -106,7 +106,10 @@ Play
   there. The liquid round a scoop flows in to fill it, so a lake goes down only a little; the
   rows show what the bucket holds (`TerrainBrush`, `TerrainLiquids.take_liquid`).
 
-Controls are listed under Settings in the main and pause menus.
+Controls are listed under Settings in the main and pause menus. F4 is debug fly, for getting round a map
+quickly: the bug takes off as a winged one does (the same flight as the hornets), at 35 m/s
+(140 with Shift), up with Space and down with C, and stays up when it touches the ground until
+F4 again lets it drop.
 
 Every mode is played against bots today. The plan is to take them online; see the wishlist.
 
