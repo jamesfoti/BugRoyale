@@ -56,14 +56,21 @@ const SOIL_DROP: float = 0.06
 ## Straight segments in each rounded end of a bed's outline.
 const END_SEGMENTS: int = 14
 
+## Spacing between beds, as a gardener keeps it, in real metres: every bed has a path at least
+## 3 ft wide (BED_AISLE) on two of its sides, and at least 1 ft (BED_GAP) to its neighbours on
+## the other two. A side facing the fence (or the house) has no bed beyond it.
+const BED_AISLE: float = 0.9144
+const BED_GAP: float = 0.3048
+
 ## The beds, in real metres from the garden's centre: centre, length (along the bed), width,
 ## whether the long side runs along z, what grows in it (plant: share of the planting grid)
-## and the trellis in it. Laid out like a backyard: two big beds up front with arches, a
-## lettuce bed in the middle, a long narrow bed behind, two square beds with obelisks at the
-## back, and a narrow bed down each side.
+## and the trellis in it. Three rows across the yard with 3 ft paths between them (see
+## BED_AISLE): two big bean beds up front with arches; a lettuce bed in the middle between two
+## round beds with obelisks; a narrow pepper bed and a narrow lettuce bed at the back. In a row
+## the beds stand a little over a foot apart, end to end.
 const BEDS: Array[Dictionary] = [
 	{
-		"center": Vector2(-1.4, 1.7),
+		"center": Vector2(-1.36, 1.85),
 		"length": 2.4,
 		"width": 1.2,
 		"along_z": false,
@@ -72,7 +79,7 @@ const BEDS: Array[Dictionary] = [
 		"spacing": 0.17
 	},
 	{
-		"center": Vector2(1.4, 1.7),
+		"center": Vector2(1.36, 1.85),
 		"length": 2.4,
 		"width": 1.2,
 		"along_z": false,
@@ -81,8 +88,8 @@ const BEDS: Array[Dictionary] = [
 		"spacing": 0.16
 	},
 	{
-		"center": Vector2(0.0, 0.0),
-		"length": 2.4,
+		"center": Vector2(0.0, -0.3),
+		"length": 2.0,
 		"width": 1.2,
 		"along_z": false,
 		"trellis": Trellis.NONE,
@@ -90,8 +97,26 @@ const BEDS: Array[Dictionary] = [
 		"spacing": 0.22
 	},
 	{
-		"center": Vector2(0.0, -1.3),
-		"length": 3.0,
+		"center": Vector2(-1.95, -0.3),
+		"length": 1.2,
+		"width": 1.2,
+		"along_z": false,
+		"trellis": Trellis.OBELISK,
+		"plants": {Plant.PEPPER: 0.7, Plant.MARIGOLD: 0.3},
+		"spacing": 0.27
+	},
+	{
+		"center": Vector2(1.95, -0.3),
+		"length": 1.2,
+		"width": 1.2,
+		"along_z": false,
+		"trellis": Trellis.OBELISK,
+		"plants": {Plant.PEPPER: 0.7, Plant.MARIGOLD: 0.3},
+		"spacing": 0.27
+	},
+	{
+		"center": Vector2(-1.175, -2.15),
+		"length": 2.4,
 		"width": 0.6,
 		"along_z": false,
 		"trellis": Trellis.NONE,
@@ -99,49 +124,13 @@ const BEDS: Array[Dictionary] = [
 		"spacing": 0.27
 	},
 	{
-		"center": Vector2(-2.0, -2.0),
-		"length": 1.2,
-		"width": 1.2,
-		"along_z": false,
-		"trellis": Trellis.OBELISK,
-		"plants": {Plant.PEPPER: 0.7, Plant.MARIGOLD: 0.3},
-		"spacing": 0.27
-	},
-	{
-		"center": Vector2(2.0, -2.0),
-		"length": 1.2,
-		"width": 1.2,
-		"along_z": false,
-		"trellis": Trellis.OBELISK,
-		"plants": {Plant.PEPPER: 0.7, Plant.MARIGOLD: 0.3},
-		"spacing": 0.27
-	},
-	{
-		"center": Vector2(0.0, -2.3),
+		"center": Vector2(1.375, -2.15),
 		"length": 2.0,
 		"width": 0.6,
 		"along_z": false,
 		"trellis": Trellis.NONE,
 		"plants": {Plant.LETTUCE: 0.5, Plant.RED_LETTUCE: 0.5},
 		"spacing": 0.21
-	},
-	{
-		"center": Vector2(-2.3, -0.2),
-		"length": 2.2,
-		"width": 0.6,
-		"along_z": true,
-		"trellis": Trellis.NONE,
-		"plants": {Plant.LETTUCE: 0.7, Plant.MARIGOLD: 0.3},
-		"spacing": 0.21
-	},
-	{
-		"center": Vector2(2.3, -0.2),
-		"length": 2.2,
-		"width": 0.6,
-		"along_z": true,
-		"trellis": Trellis.NONE,
-		"plants": {Plant.BEAN: 1.0},
-		"spacing": 0.17
 	},
 ]
 
@@ -280,6 +269,14 @@ func _frame(terrain: OpenTerrain) -> void:
 		_center.z = middle.y
 		_half.x = region.size.x * 0.5
 		_half.z = region.size.y * 0.5
+
+
+## The ground a bed covers, seen from above, in real metres from the garden's centre (x, z).
+static func bed_rect(bed: Dictionary) -> Rect2:
+	var length: float = float(bed["length"])
+	var width: float = float(bed["width"])
+	var size := Vector2(width, length) if bool(bed["along_z"]) else Vector2(length, width)
+	return Rect2((bed["center"] as Vector2) - size * 0.5, size)
 
 
 ## Where a bed stands: its centre on the lowest dirt under its footprint, sunk a little, so

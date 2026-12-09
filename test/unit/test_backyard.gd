@@ -72,6 +72,51 @@ func test_a_tree_by_the_house_moves_off_until_its_canopy_clears_the_eaves() -> v
 	assert_eq(garden._clear_of_house(far), far, "a tree well clear stays")
 
 
+func test_the_beds_keep_a_path_on_two_sides_and_a_foot_on_the_others() -> void:
+	# The yard inside the fence on every garden map: 6.4 m of dirt, the fence half a metre in.
+	var yard_half: float = 3.2 - GardenBuilder.FENCE_INSET
+	var rects: Array[Rect2] = []
+	for bed: Dictionary in GardenBuilder.BEDS:
+		rects.append(GardenBuilder.bed_rect(bed))
+	for index: int in rects.size():
+		var rect: Rect2 = rects[index]
+		var label: String = "bed %d" % (index + 1)
+		assert_true(
+			Rect2(-yard_half, -yard_half, yard_half * 2.0, yard_half * 2.0).encloses(rect),
+			label + " inside the fence"
+		)
+		# How far each side (-x, +x, -z, +z) is from the nearest bed in front of it.
+		var clear: Array[float] = [INF, INF, INF, INF]
+		for other_index: int in rects.size():
+			if other_index == index:
+				continue
+			var other: Rect2 = rects[other_index]
+			var gap := Vector2(
+				maxf(other.position.x - rect.end.x, rect.position.x - other.end.x),
+				maxf(other.position.y - rect.end.y, rect.position.y - other.end.y)
+			)
+			assert_gt(
+				Vector2(maxf(gap.x, 0.0), maxf(gap.y, 0.0)).length(),
+				GardenBuilder.BED_GAP,
+				"%s and bed %d a foot apart" % [label, other_index + 1]
+			)
+			var side: int = -1
+			var distance: float = 0.0
+			if gap.y < GardenBuilder.BED_AISLE and gap.x >= 0.0:
+				side = 0 if other.end.x <= rect.position.x else 1
+				distance = gap.x
+			elif gap.x < GardenBuilder.BED_AISLE and gap.y >= 0.0:
+				side = 2 if other.end.y <= rect.position.y else 3
+				distance = gap.y
+			if side >= 0:
+				clear[side] = minf(clear[side], distance)
+		var paths: int = 0
+		for distance: float in clear:
+			if distance >= GardenBuilder.BED_AISLE:
+				paths += 1
+		assert_gte(paths, 2, label + " has a 3 ft path on two sides")
+
+
 func test_the_zones_carry_every_part_of_their_look() -> void:
 	for look: Dictionary in [CrawlspaceBuilder.ZONE_LOOK, HouseBuilder.ZONE_LOOK]:
 		for key: String in LOOK_KEYS:
