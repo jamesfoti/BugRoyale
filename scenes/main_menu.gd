@@ -301,10 +301,18 @@ func _on_mode_pressed(mode_id: String) -> void:
 	_chosen_format_id = ModeCatalog.default_format(mode_id)
 	var mode_info: Dictionary = ModeCatalog.mode(mode_id)
 	var maps: Array = ModeCatalog.maps_for(mode_id, _chosen_format_id)
-	if maps.size() == 1 and ModeCatalog.formats_for(mode_id).size() <= 1:
+	var one_map: bool = maps.size() == 1 and ModeCatalog.formats_for(mode_id).size() <= 1
+	# With only one map there is nothing to choose, unless a saved world on it can be carried
+	# on or started over (Burrow's one world): then the page offers both.
+	var saved: bool = (
+		one_map and bool(mode_info.get("persistent", false)) and WorldSave.exists(mode_id, maps[0])
+	)
+	if one_map and not saved:
 		_start_match(maps[0])
 		return
-	_map_page_title.text = mode_info.get("name", "") + ": Choose a Map"
+	_map_page_title.text = (
+		mode_info.get("name", "") + (": Carry On or Start Over" if saved else ": Choose a Map")
+	)
 	_map_page_description.text = mode_info.get("description", "")
 	if _typed_seed() != 0:
 		_map_page_description.text += "\nWorld seed %d" % _typed_seed()
@@ -359,22 +367,30 @@ func _rebuild_map_buttons() -> void:
 		if summary.is_empty():
 			_map_buttons.add_child(map_button)
 			continue
-		map_button.text = "%s  —  %s" % [ModeCatalog.map_name(map_id), summary]
+		map_button.text = "Carry on: %s  —  %s" % [ModeCatalog.map_name(map_id), summary]
 		map_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		row.add_child(map_button)
 		var start_over := Button.new()
 		start_over.text = "Start over"
-		start_over.tooltip_text = "Deletes the saved world on this map."
+		start_over.tooltip_text = (
+			"Deletes the saved world on this map and starts a new one."
+			if ModeCatalog.maps_for(_chosen_mode_id, _chosen_format_id).size() == 1
+			else "Deletes the saved world on this map."
+		)
 		start_over.custom_minimum_size = Vector2(0, 44)
 		start_over.pressed.connect(_on_start_over_pressed.bind(map_id))
 		row.add_child(start_over)
 		_map_buttons.add_child(row)
 
 
+## Wipes a map's saved world. With the mode's only map, that is a new game: it starts.
 func _on_start_over_pressed(map_id: String) -> void:
 	WorldSave.delete(_chosen_mode_id, map_id)
+	if ModeCatalog.maps_for(_chosen_mode_id, _chosen_format_id).size() == 1:
+		_start_match(map_id)
+		return
 	_rebuild_map_buttons()
 	_fit_page(_map_page)
 
