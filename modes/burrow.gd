@@ -143,6 +143,9 @@ const EGG_FOOTING: float = 0.5
 @export_group("")
 
 var cycle: DayCycle
+## Rain and storms over the world (Weather), and its pools while it is not running.
+var weather: Weather
+var weather_state: Dictionary = {}
 var director: HordeDirector
 var stock: MaterialStock = MaterialStock.new()
 var brood: ColonyBrood = ColonyBrood.new()
@@ -227,6 +230,19 @@ func _start_match() -> void:
 	cycle.set_time(time)
 	cycle.dusk.connect(_on_dusk)
 	cycle.dawn.connect(_on_dawn)
+	weather = Weather.new()
+	weather.name = "Weather"
+	weather.pours = Authority.is_host()
+	add_child(weather)
+	var garden: Node = get_tree().get_first_node_in_group(&"garden")
+	weather.setup(
+		map,
+		cycle,
+		LoadingScreen.last_terrain_seed,
+		float(garden.get("structure_scale")) if garden != null else 80.0
+	)
+	weather.rain_began.connect(_on_rain_began)
+	weather.rain_ended.connect(_on_rain_ended)
 
 	var saved: Dictionary = WorldSave.load_world(MODE_ID, _map_id)
 	if saved.is_empty():
@@ -900,6 +916,17 @@ func _on_dusk() -> void:
 		announce("Night %d falls. They're coming." % (nights + 1), 4.0)
 
 
+func _on_rain_began(storm: bool) -> void:
+	if storm:
+		announce("A storm breaks. Water runs to the low ground: mind the burrow's mouth.", 4.0)
+	else:
+		announce("Rain. Puddles gather in the dips and the hollows fill.", 4.0)
+
+
+func _on_rain_ended() -> void:
+	announce("The rain has passed. The puddles will dry.", 3.0)
+
+
 func _on_dawn() -> void:
 	nights += 1
 	director.stop_finale()
@@ -1174,16 +1201,19 @@ func _status_text() -> String:
 func _colony_status_text() -> String:
 	var change: String = DayCycle.clock_text(DayCycle.seconds_to_change_at(time))
 	var night: bool = DayCycle.is_night_at(time)
+	var sky: String = weather.label() if weather != null else ""
+	var sky_text: String = "" if sky.is_empty() else "  ·  " + sky
 	if not founded:
 		var carry: String = "The queen's egg is down"
 		if queen_carry == Carry.YOU:
 			carry = "You carry the queen's egg"
 		return (
-			"%s  ·  %s to %s  ·  Egg %d%%  ·  G: start the colony here"
+			"%s  ·  %s to %s%s  ·  Egg %d%%  ·  G: start the colony here"
 			% [
 				carry,
 				change,
 				"dawn" if night else "dusk",
+				sky_text,
 				roundi(queen_health / QueenAnt.MAX_HEALTH * 100.0)
 			]
 		)
@@ -1195,10 +1225,10 @@ func _colony_status_text() -> String:
 		if prowlers_left > 0:
 			enemies += "  ·  Prowlers %d" % prowlers_left
 		return (
-			"Night %d  ·  %s to dawn  ·  %s  ·  %s  ·  %s  ·  Deaths %d"
-			% [nights + 1, change, enemies, _brood_text(), workers_text, deaths]
+			"Night %d  ·  %s to dawn%s  ·  %s  ·  %s  ·  %s  ·  Deaths %d"
+			% [nights + 1, change, sky_text, enemies, _brood_text(), workers_text, deaths]
 		)
-	var day_text: String = "Day %d  ·  %s to dusk" % [nights + 1, change]
+	var day_text: String = "Day %d  ·  %s to dusk%s" % [nights + 1, change, sky_text]
 	if hornets_left > 0:
 		day_text += "  ·  Hornets %d" % hornets_left
 	if spiders_left > 0:
@@ -1223,6 +1253,8 @@ func _brood_text() -> String:
 
 func _present() -> void:
 	super()
+	if weather != null:
+		weather.elapsed = nights * DayCycle.CYCLE_SECONDS + time
 	hud.set_stock(stock.counts)
 	if map == null or home == Vector3.INF:
 		return
@@ -1254,6 +1286,7 @@ func _snapshot_state() -> Dictionary:
 		"workers_alive": workers_alive,
 		"carried": carried.duplicate(),
 		"farm": farm.export_state() if farm != null else farm_state,
+		"weather": weather.export_state() if weather != null else weather_state,
 	}
 
 
@@ -1285,5 +1318,8 @@ func _apply_state(state: Dictionary) -> void:
 		for fighter_id: Variant in state["carried"]:
 			carried[int(fighter_id)] = int(state["carried"][fighter_id])
 	farm_state = state.get("farm", farm_state)
+	weather_state = state.get("weather", weather_state)
+	if weather != null and state.has("weather"):
+		weather.import_state(weather_state)
 	if cycle != null:
 		cycle.set_time(time)

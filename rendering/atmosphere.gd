@@ -64,6 +64,13 @@ const BLEND_RATE: float = 1.2
 ## its shadow covers, so a roof alone leaves a room in daylight), "ambient_color": Color,
 ## "fog_color": Color, "fog_begin", "fog_end", "fog_density"}.
 const ZONE_GROUP: StringName = &"map_zone"
+## Rain (a node in WEATHER_GROUP gives get_haze(), 0 to 1): at its heaviest the air outside
+## greys to RAIN_HAZE, from RAIN_HAZE_BEGIN metres, thick (RAIN_HAZE_DENSITY) by RAIN_HAZE_END.
+const WEATHER_GROUP: StringName = &"weather"
+const RAIN_HAZE := Color(0.55, 0.59, 0.64)
+const RAIN_HAZE_BEGIN: float = 20.0
+const RAIN_HAZE_END: float = 260.0
+const RAIN_HAZE_DENSITY: float = 0.75
 
 var _world_environment: WorldEnvironment
 var _environment: Environment
@@ -97,6 +104,9 @@ var _ambient_color: Color = Color.WHITE
 var _sun: DirectionalLight3D
 var _sun_energy: float = 1.0
 var _sun_written: float = -1.0
+## The rain's haze (see WEATHER_GROUP), and where it is heading.
+var _rain: float = 0.0
+var _rain_target: float = 0.0
 
 
 ## Gives a scene's game view its atmosphere (the PlayerSpawner adds it with the player).
@@ -157,14 +167,18 @@ func _process(delta: float) -> void:
 		if not zone.is_empty():
 			_zone = zone
 		_zone_target = 0.0 if zone.is_empty() else 1.0
+		var weather: Node = get_tree().get_first_node_in_group(WEATHER_GROUP)
+		_rain_target = float(weather.call("get_haze")) if weather != null else 0.0
 	var settled: bool = (
 		is_equal_approx(_blend_target, _blend)
 		and is_equal_approx(_edge, _edge_target)
 		and is_equal_approx(_zone_target, _zone_blend)
+		and is_equal_approx(_rain_target, _rain)
 	)
 	if not settled:
 		_blend = move_toward(_blend, _blend_target, delta * BLEND_RATE)
 		_zone_blend = move_toward(_zone_blend, _zone_target, delta * BLEND_RATE)
+		_rain = move_toward(_rain, _rain_target, delta * BLEND_RATE * 0.25)
 		# Closing in is at once (no unbuilt edge shows); opening is gradual.
 		if _edge_target < _edge:
 			_edge = _edge_target
@@ -300,6 +314,11 @@ func _apply() -> void:
 	var haze_begin: float = minf(HAZE_BEGIN, haze_end * 0.4)
 	var haze_density: float = clampf(2.0 - 2.0 * haze_end / HAZE_END, 0.0, 1.0)
 	var haze_color: Color = _haze_color
+	if _rain > 0.0:
+		haze_color = haze_color.lerp(RAIN_HAZE, _rain)
+		haze_begin = lerpf(haze_begin, RAIN_HAZE_BEGIN, _rain)
+		haze_end = lerpf(haze_end, RAIN_HAZE_END, _rain)
+		haze_density = lerpf(haze_density, RAIN_HAZE_DENSITY, _rain)
 	if in_zone > 0.0:
 		haze_color = haze_color.lerp(_zone["fog_color"], in_zone)
 		haze_begin = lerpf(haze_begin, float(_zone["fog_begin"]), in_zone)

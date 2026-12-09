@@ -288,6 +288,7 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_damageable.gd` | Health rules: team immunity, the no-team case, dying once, kill credit, the host-only authority gate, revive |
 | `test_horde_director.gd` | The noise meter: what fills it, how it fades, bot shots at a fraction, hordes on a full meter, after a lull and during a finale, growth up to the cap |
 | `test_material_stock.gd` | The pickaxe stock: a carve pays out by material, a build spends it (the map's ground is dirt), never negative, and a build needs half its voxels in hand |
+| `test_weather.gd` | The weather: a world's forecast is the same for the same seed and moment and starts dry, showers build and fade inside their spells with about half the spells wet and some showers storms, and rain water runs downhill to the bottom of a hollow |
 | `test_day_cycle.gd` | The day cycle's clock: daylight by the hour, twilight, dusk and dawn crossings, the time to the next change, where the sun stands |
 | `test_world_save.gd` | Worlds on disk: a save round-trips with its voxel keys, seed and summary; delete removes it; nothing is written while saving is off |
 | `test_queen_ant.gd` | The queen in her egg: a crowned egg with her body hidden, set down for good it hatches once after its time on the spot it was put, a dropped egg lies where it was put, and the queen mends only under earth |
@@ -692,6 +693,21 @@ seconds), so the spill runs over the dirt, down any hole dug and pools in the ho
 still burns as a `FluidPool`. `LiquidHazards`, added by the mode on the host, hurts fighters
 standing in sewage (6 a second) or hot water (8) in half-second pulses. The flow runs on each
 machine by itself: peers see the same digs and spills but their water may differ a little.
+
+**Weather.** Burrow's world has rain and storms (`Weather`). The forecast comes from the world's
+seed and its clock alone: time is cut into 4-minute spells, and each spell (after the first, which
+is always dry) draws whether a shower comes (45%), how hard, and when; four in ten showers are
+storms, with lightning. Every machine works the same weather out from the same clock. Cloud
+comes ahead of the rain and greys the sky, the sun and the light (the `DayCycle`'s overcast and
+flash), the air thickens to a grey haze (the `Atmosphere`), and rain streaks fall round the
+camera and stop on whatever they hit, but not under the house, in the crawlspace or underground.
+On the host the rain is water: at its heaviest 10 m³ a second falls in the yard within 140 m of
+the player, each drop run downhill over the ground's shape to where it would settle and poured
+there, so puddles gather in the dips, the hollows fill and the lakes rise; a drop over a dug hole
+falls in, and the water runs on down the tunnel. A pour on ground that has never held water asks
+for its liquid cells and waits a few seconds for them. Once the rain stops the pools dry over
+about seven minutes. The terrain does not keep its liquids, so the pools go into the world's save
+and are poured back when it loads. The status line says Rain or Storm.
 
 ### Loading a map
 

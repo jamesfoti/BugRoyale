@@ -42,6 +42,14 @@ const SKY_FADE_PER_SECOND: float = 2.0
 const SKY_LOOK_PAST: int = 4
 ## Rays per ring and each ring's elevation above the horizon, plus one straight up.
 const SKY_RINGS: Array = [[8, 15.0], [8, 45.0], [4, 75.0]]
+## Under full cloud (overcast 1, see Weather): the share of the sun and of the ambient light
+## left, and the grey the sky turns. A lightning flash (flash 1) adds this much ambient light
+## and whitens the sky this far.
+const OVERCAST_SUN: float = 0.25
+const OVERCAST_AMBIENT: float = 0.6
+const OVERCAST_SKY := Color(0.36, 0.39, 0.43)
+const FLASH_AMBIENT: float = 2.5
+const FLASH_SKY: float = 0.7
 
 ## Runs the clock faster (headless smoke tests); 1 is real time.
 static var speed: float = 1.0
@@ -49,6 +57,10 @@ static var speed: float = 1.0
 ## Seconds into the cycle: 0 is dawn, DAY_SECONDS is dusk.
 var time: float = DAY_SECONDS * 0.25
 var running: bool = true
+## How much cloud covers the sky (0 clear, 1 a storm's), and a lightning flash's light (1 at
+## the strike, fading). Set by the Weather.
+var overcast: float = 0.0
+var flash: float = 0.0
 
 var _sun: DirectionalLight3D
 var _sun_energy: float = 1.0
@@ -256,16 +268,25 @@ func _apply() -> void:
 		var moon_up: float = clampf(-sun_direction.y / HORIZON_FADE, 0.0, 1.0)
 		var toward: Vector3 = sun_direction if sun_direction.y >= 0.0 else -sun_direction
 		_sun.look_at(_sun.global_position - toward, Vector3.UP)
-		_sun.light_energy = (_sun_energy * sun_up + MOON_ENERGY * moon_up) * shade
+		var clouded: float = lerpf(1.0, OVERCAST_SUN, overcast)
+		_sun.light_energy = (_sun_energy * sun_up + MOON_ENERGY * moon_up) * shade * clouded
 		_sun.light_color = _sun_color.lerp(MOON_COLOR, moon_up)
 	if _environment != null:
 		_environment.ambient_light_energy = (
-			_ambient_energy * lerpf(NIGHT_AMBIENT, 1.0, light) * shade
+			_ambient_energy
+			* (
+				lerpf(NIGHT_AMBIENT, 1.0, light) * lerpf(1.0, OVERCAST_AMBIENT, overcast)
+				+ flash * FLASH_AMBIENT
+			)
+			* shade
 		)
 		if _environment.background_mode == Environment.BG_COLOR:
 			_environment.background_color = _background * lerpf(NIGHT_BACKGROUND, 1.0, light)
 	if _sky_material != null:
 		_sky_material.set_shader_parameter("sun_direction", sun_direction)
 		for parameter: String in _sky_colors:
-			var day_color: Color = _sky_colors[parameter]
-			_sky_material.set_shader_parameter(parameter, NIGHT_SKY.lerp(day_color, light))
+			var day_color: Color = (_sky_colors[parameter] as Color).lerp(OVERCAST_SKY, overcast)
+			var sky_color: Color = NIGHT_SKY.lerp(day_color, light)
+			_sky_material.set_shader_parameter(
+				parameter, sky_color.lerp(Color.WHITE, flash * FLASH_SKY)
+			)
