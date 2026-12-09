@@ -33,10 +33,12 @@ Play
   out to the garden; a hall leads down the rest between two strips of bedrooms and
   bathrooms, each with a doorway onto the hall and a window, and furniture against the
   walls (beds, dressers and desks; toilets, sinks and tubs; counters, a couch, a TV and a
-  dining table). The map is laid out round the house before it builds: the terrain is just
-  big enough for the house and a 6.4 to 7.2 m yard in front of it (a 1-bed world builds
-  about 21,000 chunks, a 3-bed one about 34,000; the old fixed map built 9,000), the
-  crawlspace is its footprint and the fenced yard is as long as the house. A hatch at the
+  dining table). The map is laid out round the house before it builds: the terrain holds
+  the house, a 6.4 to 7.2 m yard in front of it, 2.5 to 3.5 m of ground behind it and 2 to
+  3 m past each end, all rolled per world (a 1-bed world builds about 31,000 chunks, a 3-bed
+  one up to about 48,000; the old fixed map built 9,000, and what is not built when the game
+  starts builds behind play), the crawlspace is its footprint and the fenced yard is as long
+  as the house. Rain falls everywhere but on and under the house. A hatch at the
   foot of the house leads in under it, into the crawlspace: dim and dusty, with the joists
   overhead, the piers, ducts and pipes, and more debris under a bigger house. A strip of
   subfloor has rotted away along the living room's back wall, so a bug that climbs the

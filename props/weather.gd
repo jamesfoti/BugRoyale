@@ -470,13 +470,24 @@ static func downhill_from(height_at: Callable, start: Vector2, step: float, step
 	return at
 
 
-## Whether a spot is under the open sky the rain falls from: the map's open area (the yard,
-## not the house or under it), or anywhere on a map without one.
+## Whether a spot is under the open sky the rain falls from: anywhere but over or under a roof
+## (a lighting zone's footprint: the house, the crawlspace under it), so the yard and the ground
+## round the house both.
 func _in_the_open(spot: Vector3) -> bool:
-	if _map == null:
+	if _map == null or not is_inside_tree():
 		return false
-	if _map.open_area.has_area():
-		return _map.open_area.has_point(Vector2(spot.x, spot.z))
+	for node: Node in get_tree().get_nodes_in_group(Atmosphere.ZONE_GROUP):
+		var zone: Dictionary = node.call("get_zone")
+		if zone.is_empty():
+			continue
+		var box: AABB = zone["box"]
+		if (
+			spot.x >= box.position.x
+			and spot.x <= box.end.x
+			and spot.z >= box.position.z
+			and spot.z <= box.end.z
+		):
+			return false
 	return true
 
 

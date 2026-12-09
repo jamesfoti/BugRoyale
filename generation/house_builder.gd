@@ -42,10 +42,13 @@ const ZONE_LOOK: Dictionary = {
 	"fog_end": 900.0,
 	"fog_density": 0.0,
 }
-## The map round the house, in real metres: ground behind it and past its ends, and the yard in
-## front of it (its depth rolled per world). Lakes keep this far from under it.
-const BACK_MARGIN: float = 0.8
-const END_MARGIN: float = 0.8
+## The map round the house, in real metres, each rolled per world: ground behind it and past
+## each of its ends (so the house stands on the lot, not at the edge of the world), and the yard
+## in front of it. Lakes keep DRY_MARGIN from under it.
+const BACK_MIN: float = 2.5
+const BACK_MAX: float = 3.5
+const END_MIN: float = 2.0
+const END_MAX: float = 3.0
 const YARD_MIN: float = 6.4
 const YARD_MAX: float = 7.2
 const DRY_MARGIN: float = 0.2
@@ -136,14 +139,16 @@ func _plan_map() -> void:
 	var scale_value: float = crawlspace.structure_scale
 	var chunk: float = terrain.chunk_size
 	var yard: float = rng.randf_range(YARD_MIN, YARD_MAX)
-	terrain.chunks_x = ceili((BACK_MARGIN + plan.depth + yard) * scale_value / chunk)
-	terrain.chunks_z = ceili((plan.length + END_MARGIN * 2.0) * scale_value / chunk)
+	var back: float = rng.randf_range(BACK_MIN, BACK_MAX)
+	var near_end: float = rng.randf_range(END_MIN, END_MAX)
+	var far_end: float = rng.randf_range(END_MIN, END_MAX)
+	terrain.chunks_x = ceili((back + plan.depth + yard) * scale_value / chunk)
+	terrain.chunks_z = ceili((near_end + plan.length + far_end) * scale_value / chunk)
 	var half := Vector2(terrain.chunks_x, terrain.chunks_z) * chunk * 0.5
 	var middle := Vector2(terrain.global_position.x, terrain.global_position.z)
 	var size := Vector2(plan.depth, plan.length) * scale_value
-	var back_x: float = middle.x - half.x + BACK_MARGIN * scale_value
-	var slide: float = maxf(half.y * 2.0 - END_MARGIN * 2.0 * scale_value - size.y, 0.0)
-	var start_z: float = middle.y - half.y + END_MARGIN * scale_value + rng.randf() * slide
+	var back_x: float = middle.x - half.x + back * scale_value
+	var start_z: float = middle.y - half.y + near_end * scale_value
 	var house := Rect2(back_x, start_z, size.x, size.y)
 	crawlspace.region = house
 	crawlspace.floor_gap_near = house.position.y + plan.gap_along * scale_value
