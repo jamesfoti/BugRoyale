@@ -269,7 +269,11 @@ func _find_wall_pushed_forward(movement_direction: Vector3) -> Vector3:
 	if _intent.move.y < 0.5:
 		return Vector3.ZERO
 	for collision_index: int in get_slide_collision_count():
-		var normal: Vector3 = get_slide_collision(collision_index).get_normal()
+		var collision: KinematicCollision3D = get_slide_collision(collision_index)
+		# Pushing into another bug is a fight or a crowd, not a wall to climb over it.
+		if collision.get_collider() is FighterBody:
+			continue
+		var normal: Vector3 = collision.get_normal()
 		if _angle_degrees(normal, Vector3.UP) < climb_min_angle_degrees:
 			continue
 		# Bumping a head into something overhead (a mushroom cap, a joist) is not a wish to
@@ -308,7 +312,10 @@ func _find_wall_to_climb(movement_direction: Vector3) -> Vector3:
 	if movement_direction.length_squared() < _MIN_DIR_LEN_SQ:
 		return Vector3.ZERO
 	for collision_index: int in get_slide_collision_count():
-		var normal: Vector3 = get_slide_collision(collision_index).get_normal()
+		var collision: KinematicCollision3D = get_slide_collision(collision_index)
+		if collision.get_collider() is FighterBody:
+			continue
+		var normal: Vector3 = collision.get_normal()
 		if _angle_degrees(normal, _surface_up) < climb_min_angle_degrees:
 			continue
 		if movement_direction.dot(-normal) < 0.3:
@@ -335,8 +342,11 @@ func _probe_surface(movement_direction: Vector3) -> Dictionary:
 	return _cast(past_edge, past_edge - travel.normalized() * 1.2)
 
 
+## A ray against the world, not other bugs: no bug is ground to stand on or a wall to climb.
 func _cast(from: Vector3, to: Vector3) -> Dictionary:
-	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to)
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		from, to, ~MapInfo.FIGHTER_LAYER
+	)
 	query.exclude = [get_rid()]
 	query.collide_with_areas = false
 	return get_world_3d().direct_space_state.intersect_ray(query)
@@ -350,17 +360,22 @@ func _watch_for_stuck(delta: float, movement_direction: Vector3) -> void:
 		global_position.distance_to(_last_position) if _last_position != Vector3.INF else INF
 	)
 	_last_position = global_position
+	# Only the world pinches. A bug held up by another bug (a fight, a crowd) is not stuck: a
+	# hop out of that would land it on the other's back.
+	var against_fighter: bool = false
+	var push: Vector3 = Vector3.ZERO
+	for collision_index: int in get_slide_collision_count():
+		var collision: KinematicCollision3D = get_slide_collision(collision_index)
+		against_fighter = against_fighter or collision.get_collider() is FighterBody
+		push += collision.get_normal()
 	var pushing: bool = movement_direction.length_squared() > _MIN_DIR_LEN_SQ and not _flying
-	if not pushing or moved > 0.3 * delta or get_slide_collision_count() == 0:
+	if not pushing or moved > 0.3 * delta or get_slide_collision_count() == 0 or against_fighter:
 		_stuck_time = 0.0
 		return
 	_stuck_time += delta
 	if _stuck_time < _STUCK_SECONDS:
 		return
 	_stuck_time = 0.0
-	var push: Vector3 = Vector3.ZERO
-	for collision_index: int in get_slide_collision_count():
-		push += get_slide_collision(collision_index).get_normal()
 	push = push.normalized() if push.length_squared() > _MIN_DIR_LEN_SQ else Vector3.UP
 	if _climbing:
 		_detach()

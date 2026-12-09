@@ -17,9 +17,10 @@ const FAR_STRIDE: int = 3
 const ANIMATE_DISTANCE: float = 60.0
 const DRAW_DISTANCE: float = 160.0
 const TIER_CHECK_FRAMES: int = 15
-## A body resting on another bug (a contact this square to up, or more) steps this far off it
-## each physics step (about 9 m/s).
-const STAND_ON_NORMAL: float = 0.5
+## A body resting on another bug steps this far off it each physics step (about 9 m/s). Any
+## contact facing up at least this much is resting on it: the steep round flank of a bug counts
+## as floor to stand still on, so the flank must count too.
+const STAND_ON_NORMAL: float = 0.1
 const SLIDE_OFF_STEP: float = 0.15
 
 ## Which bug this body is: skin, stats and weapon. Set before the body enters the tree.
@@ -109,10 +110,28 @@ func begin_physics_frame(delta: float) -> float:
 
 ## Moves the body for the step; a far bot's one step covers its skipped frames.
 func slide_step() -> void:
+	_stop_pushing_into_fighters()
 	velocity *= _step_scale
 	move_and_slide()
 	velocity /= _step_scale
 	_slide_off_fighters()
+
+
+## A bug touching another stops pushing into it. The other's round top reads as a slope, and a
+## bug that kept walking into it would ride up onto its back (and, nudged off, walk up again).
+## Only the push sideways goes; it can still circle round, back off, fall or jump.
+func _stop_pushing_into_fighters() -> void:
+	for collision_index: int in get_slide_collision_count():
+		var collision: KinematicCollision3D = get_slide_collision(collision_index)
+		if not collision.get_collider() is FighterBody:
+			continue
+		var away: Vector3 = collision.get_normal().slide(up_direction)
+		if away.length_squared() < 0.0001:
+			continue
+		away = away.normalized()
+		var into: float = velocity.dot(away)
+		if into < 0.0:
+			velocity -= away * into
 
 
 ## Nobody stands on another bug: a body that came to rest on one (a beetle that charged onto

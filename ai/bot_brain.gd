@@ -18,6 +18,8 @@ const HUSK_WEAPON: Dictionary = {
 }
 ## How far behind the leader a bot that keeps up (runs_to_keep_up) breaks into a run.
 const KEEP_UP_DISTANCE: float = 10.0
+## A contact this close to level with up, or closer, is a wall (not ground or a ceiling).
+const WALL_UP_MAX: float = 0.7
 ## Auras (a butterfly's mending, a moth's dust) act in pulses this far apart.
 const AURA_SECONDS: float = 0.5
 ## A bite lands this much harder for this long after a leap or during a charge.
@@ -222,8 +224,11 @@ func sample(body: CharacterBody3D, delta: float) -> FighterInput:
 			and position_now.distance_to(leader.global_position) > KEEP_UP_DISTANCE
 		)
 	)
-	# A wall in the way: hop. Only from the ground, so a flyer never takes off by accident.
-	input.jump_pressed = move_direction != Vector3.ZERO and body.is_on_floor() and body.is_on_wall()
+	# A wall in the way: hop. Only from the ground, so a flyer never takes off by accident, and
+	# never over another bug, which would land it on that bug's back.
+	input.jump_pressed = (
+		move_direction != Vector3.ZERO and body.is_on_floor() and _is_on_world_wall(body)
+	)
 	_fly(input, body)
 
 	_try_ability(body, up)
@@ -366,6 +371,18 @@ func _on_hurt(_amount: float, source: Node) -> void:
 		if from != null and is_instance_valid(from) and from.is_inside_tree()
 		else _body.global_position - _body.global_basis.z
 	)
+
+
+## Whether the body is pressed against a wall of the world, not just against another bug.
+static func _is_on_world_wall(body: CharacterBody3D) -> bool:
+	if not body.is_on_wall():
+		return false
+	for collision_index: int in body.get_slide_collision_count():
+		var collision: KinematicCollision3D = body.get_slide_collision(collision_index)
+		var steep: bool = absf(collision.get_normal().dot(body.up_direction)) < WALL_UP_MAX
+		if steep and not collision.get_collider() is FighterBody:
+			return true
+	return false
 
 
 ## Takes off and keeps fly_height over the ground: a hop, a second press of jump in the air
