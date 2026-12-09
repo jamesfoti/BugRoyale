@@ -113,6 +113,8 @@ const TREE_SPACING: float = 2.5
 ## How far the scenery house (the garden map's, beyond the -x fence) may slide along that
 ## side from the middle, in real metres.
 const HOUSE_SLIDE: float = 1.5
+## The region grass_tufts is for, in square world metres (the backyard's yard as it was).
+const TUFT_AREA: float = 512.0 * 512.0
 
 @export var terrain_path: NodePath = ^"../TerrainWorld"
 ## World metres per real metre.
@@ -122,7 +124,8 @@ const HOUSE_SLIDE: float = 1.5
 ## Corrugation: one rib every rib_pitch metres, bulging rib_depth outward.
 @export var rib_pitch: float = 0.085
 @export var rib_depth: float = 0.008
-## Grass tufts scattered over the lawn.
+## Grass tufts scattered over the lawn: this many on the whole garden map, or on a region of
+## TUFT_AREA (more on a bigger one, so a lawn is as thick wherever it is).
 @export var grass_tufts: int = 3000
 ## Give each bed a random finish from the Birdies range. Off: every bed is Zincalume.
 @export var random_bed_finishes: bool = true
@@ -553,7 +556,7 @@ func build() -> void:
 				", ".join(_finishes.slice(0, _beds.size())),
 				_beds_on_solid_ground(),
 				_beds.size(),
-				grass_tufts
+				_tuft_count()
 			]
 		)
 	)
@@ -1252,11 +1255,19 @@ func _rod(st: SurfaceTool, from: Vector3, to: Vector3, radius: float) -> void:
 
 
 ## Grass tufts over the lawn, clear of the beds.
+## How many grass tufts this lawn gets: grass_tufts, or on a region, as many for its area.
+func _tuft_count() -> int:
+	if not region.has_area():
+		return grass_tufts
+	return roundi(grass_tufts * region.get_area() / TUFT_AREA)
+
+
 func _build_lawn() -> void:
 	var margin: float = 0.15 * _s
 	var placed: int = 0
 	var attempts: int = 0
-	while placed < grass_tufts and attempts < grass_tufts * 3:
+	var tufts: int = _tuft_count()
+	while placed < tufts and attempts < tufts * 3:
 		attempts += 1
 		var x: float = _center.x + _rng.randf_range(-_half.x + margin, _half.x - margin)
 		var z: float = _center.z + _rng.randf_range(-_half.z + margin, _half.z - margin)

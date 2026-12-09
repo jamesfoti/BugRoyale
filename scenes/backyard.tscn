@@ -13,6 +13,9 @@
 
 [node name="Backyard" type="Node3D"]
 
+[node name="House" type="Node3D" parent="."]
+script = ExtResource("11")
+
 [node name="TerrainWorld" type="OpenTerrain" parent="."]
 chunks_x = 52
 chunks_y = 66
@@ -52,9 +55,6 @@ region = Rect2(-416, -256, 320, 512)
 storm = false
 open_wall = 3
 floor_gap = true
-
-[node name="House" type="Node3D" parent="."]
-script = ExtResource("11")
 
 [node name="BirdFlock" parent="." instance=ExtResource("9")]
 

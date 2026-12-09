@@ -7,7 +7,9 @@ extends RefCounted
 ## (FileAccess.store_var, objects refused), small enough to read for its summary line.
 
 const DIRECTORY: String = "user://worlds"
-const VERSION: int = 3
+## Raised when a saved world would no longer fit its map: 4 when the backyard's house (and the
+## map round it) began to be planned from the seed.
+const VERSION: int = 4
 
 ## Off, nothing is written or read: headless smoke runs must not touch the player's worlds.
 static var enabled: bool = true

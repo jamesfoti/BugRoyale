@@ -56,6 +56,10 @@ const SUBFLOOR: float = 0.02
 ## reaches in from the wall's inner face, and how long it runs along the wall.
 const GAP_DEPTH: float = 0.06
 const GAP_LENGTH: float = 0.15
+## The floor the debris and mushroom counts are for, in square real metres: a crawlspace under a
+## bigger house (a region) gets that many more, up to DEBRIS_SHARE_MAX times.
+const DEBRIS_AREA: float = 25.6
+const DEBRIS_SHARE_MAX: float = 5.0
 
 ## Masonry rolled by the matches so far this session, so the style never repeats more than
 ## twice in a row: a fair coin alone can run the same way four or five matches straight.
@@ -118,6 +122,12 @@ static var _block_roll_streak: int = 0
 ## Clusters of mushrooms on the damp dirt (fungi grow where plants can't).
 @export var mushroom_clusters: int = 16
 
+## Where along the gap's wall (world x or z) the gap would best be (the house's plan puts it by
+## the terrarium's table): it goes between the two vents nearest that keep it whole within
+## floor_gap_span (world, along the same wall: one room's stretch of it), or nearest at all when
+## none do. NAN: between the first two.
+var floor_gap_near: float = NAN
+var floor_gap_span: Vector2 = Vector2(-INF, INF)
 var _terrain: OpenTerrain
 var _center: Vector3
 var _half: Vector3
@@ -363,8 +373,9 @@ func _roll_layout() -> void:
 	_gap = _pick_floor_gap() if floor_gap else Rect2()
 
 
-## The rotted gap: against the inner face of the wall opposite the open wall, between its first
-## two vents (so a bug climbing the face meets neither), clear of the joists running past it.
+## The rotted gap: against the inner face of the wall opposite the open wall, between two of its
+## vents (so a bug climbing the face meets neither): the first two, or those nearest
+## floor_gap_near.
 func _pick_floor_gap() -> Rect2:
 	var wall: int = 2 if open_wall < 0 else (open_wall + 1 if open_wall % 2 == 0 else open_wall - 1)
 	var along_x: bool = wall < 2
@@ -375,6 +386,21 @@ func _pick_floor_gap() -> Rect2:
 	var along: float = -(vents - 1) * spacing * 0.5 + spacing * 0.5
 	var depth: float = GAP_DEPTH * _s
 	var run: float = GAP_LENGTH * _s
+	if not is_nan(floor_gap_near) and vents > 1:
+		# Between the two vents nearest the spot asked for, within the span when any are.
+		var wall_middle: float = _center.x if along_x else _center.z
+		var first: float = along
+		var best: float = INF
+		for index: int in vents - 1:
+			var between: float = first + index * spacing
+			var at: float = wall_middle + between
+			var whole: bool = (
+				at - run * 0.5 >= floor_gap_span.x and at + run * 0.5 <= floor_gap_span.y
+			)
+			var score: float = absf(at - floor_gap_near) + (0.0 if whole else 1.0e6)
+			if score < best:
+				best = score
+				along = between
 	var face: float = side * ((_half.z if along_x else _half.x) - _wall)
 	var inner: float = face - side * depth * 0.5
 	var middle: Vector2 = (
@@ -1493,7 +1519,8 @@ func _build_debris() -> void:
 	add_child(debris)
 	var rock: Dictionary = RockMeshBuilder.build(_seed, 1.0, 1, 0.35)
 	var rock_mesh: Mesh = rock["mesh"]
-	for _rock: int in rock_count:
+	var share: float = _debris_share()
+	for _rock: int in roundi(rock_count * share):
 		var size: float = _rng.randf_range(0.015, 0.08) * _s
 		var spot: Vector3 = _ground_spot(size * 1.3)
 		var mesh_instance := MeshInstance3D.new()
@@ -1517,15 +1544,15 @@ func _build_debris() -> void:
 			shape.shape = rock["shape"]
 			body.add_child(shape)
 			mesh_instance.add_child(body)
-	for _block: int in block_count:
+	for _block: int in roundi(block_count * share):
 		_tumbled_box(
 			debris, "Block", Vector3(0.4, 0.2, 0.2) * _s, CONCRETE_COLOR, true, Detail.CONCRETE
 		)
-	for _brick: int in brick_count:
+	for _brick: int in roundi(brick_count * share):
 		_tumbled_box(
 			debris, "Brick", Vector3(0.2, 0.065, 0.1) * _s, BRICK_COLOR, true, Detail.CONCRETE
 		)
-	for _scrap: int in scrap_count:
+	for _scrap: int in roundi(scrap_count * share):
 		_tumbled_box(
 			debris,
 			"Scrap",
@@ -1534,6 +1561,14 @@ func _build_debris() -> void:
 			true,
 			Detail.WOOD
 		)
+
+
+## How many times the debris counts a crawlspace gets: more under a bigger house.
+func _debris_share() -> float:
+	if not region.has_area():
+		return 1.0
+	var area: float = region.size.x * region.size.y / (structure_scale * structure_scale)
+	return clampf(area / DEBRIS_AREA, 1.0, DEBRIS_SHARE_MAX)
 
 
 ## Mushrooms in clusters, mostly at the damp foot of a pier or along a wall: pale buttons and
@@ -1552,7 +1587,7 @@ func _build_mushrooms() -> void:
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 0.95
-	for _cluster: int in mushroom_clusters:
+	for _cluster: int in roundi(mushroom_clusters * _debris_share()):
 		var pick: float = _rng.randf()
 		var kind: Array = (
 			kinds[0]

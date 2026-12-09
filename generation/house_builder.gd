@@ -1,20 +1,26 @@
 class_name HouseBuilder
 extends Node3D
-## Builds the house over a crawlspace (CrawlspaceBuilder) on the backyard map: four walls on the
-## subfloor, clad in siding outside and painted inside, with windows and a door on the side that
-## faces the garden, a ceiling, and a gable roof over it all. The crawlspace's region is the
-## house's footprint; the map's edges cut through the rest of the house.
+## Builds the house over a crawlspace (CrawlspaceBuilder) on the backyard map, from a floor plan
+## rolled from the world's seed (HousePlan): one to three bedrooms and one bathroom up to one
+## for each bedroom, a hall, and a living room with the kitchen in it. Outside walls on the
+## subfloor, clad in siding outside and painted inside, with each room's windows and the door to
+## the garden; inside walls with open doorways; a ceiling, and a gable roof over it all.
 ##
-## Inside: a ceiling light, a long table against the back wall, and on it a terrarium, an
-## open-topped glass tank holding a terrain of its own (TerrariumTerrain) with the terrarium
-## map's moss, ferns, mushrooms and trees. The way in is from the crawlspace, up the back of the
-## foundation wall and through the rotted gap in the subfloor beside it
-## (CrawlspaceBuilder.floor_gap); then up a table leg and over the glass. The inside of the
-## house is a lighting zone (Atmosphere.ZONE_GROUP).
+## The house is planned first, before the map's other nodes are ready (it stands before them in
+## the scene), and the map is laid out round it: the terrain is sized to hold the house and a
+## yard (a smaller house, a smaller and quicker map), the crawlspace is the house's footprint,
+## the garden's yard is the ground in front of it, and lakes keep out from under it.
+##
+## Inside: a lamp in every room, the plan's furniture, and against the living room's back wall a
+## table with a terrarium on it, an open-topped glass tank holding a terrain of its own
+## (TerrariumTerrain) with the terrarium map's moss, ferns, mushrooms and trees. The way in is
+## from the crawlspace, up the back of the foundation wall and through the rotted gap in the
+## subfloor beside the table (CrawlspaceBuilder.floor_gap); then up a table leg and over the
+## glass. The inside of the house is a lighting zone (Atmosphere.ZONE_GROUP).
 ##
 ## Every size is a real-world metre, built at the crawlspace's structure scale. Walls, ceiling,
-## glass and roof collide on MapInfo.STRUCTURE_LAYER: bugs bump into them and climb them, and
-## ground probes look through to the dirt.
+## glass, roof and furniture collide on MapInfo.STRUCTURE_LAYER: bugs bump into them and climb
+## them, and ground probes look through to the dirt.
 
 const SIDING_COLOR := Color(0.82, 0.8, 0.74)
 const PAINT_COLOR := Color(0.86, 0.83, 0.76)
@@ -36,27 +42,28 @@ const ZONE_LOOK: Dictionary = {
 	"fog_end": 900.0,
 	"fog_density": 0.0,
 }
+## The map round the house, in real metres: ground behind it and past its ends, and the yard in
+## front of it (its depth rolled per world). Lakes keep this far from under it.
+const BACK_MARGIN: float = 0.8
+const END_MARGIN: float = 0.8
+const YARD_MIN: float = 6.4
+const YARD_MAX: float = 7.2
+const DRY_MARGIN: float = 0.2
 
 @export var crawlspace_path: NodePath = ^"../Crawlspace"
-## Floor to ceiling, the walls' thickness, and the roof's rise over the ceiling.
-@export var wall_height: float = 2.2
-@export var wall_thickness: float = 0.15
-@export var roof_rise: float = 1.0
+@export var garden_path: NodePath = ^"../Garden"
+@export var terrain_path: NodePath = ^"../TerrainWorld"
+## Plans the house and lays the map out round it (above). Off: the house is built over the
+## crawlspace's region as the scene set it, with the plan fitted to it.
+@export var plan_the_map: bool = true
+## Floor to ceiling, and the roof's pitch (rise over half the house's depth) and overhang.
+@export var wall_height: float = 2.4
+@export var roof_pitch: float = 0.4
 @export var roof_overhang: float = 0.3
-## Openings in the garden wall, in real metres along it from its middle: windows (sill height
-## and size) and the door.
-@export var window_offsets: PackedFloat32Array = PackedFloat32Array([-2.2, -0.7, 2.3])
-@export var window_size: Vector2 = Vector2(0.9, 1.0)
-@export var window_sill: float = 0.9
-@export var door_offset: float = 0.9
-@export var door_size: Vector2 = Vector2(0.9, 2.0)
 @export_group("Terrarium")
 @export var terrarium: bool = true
-## The table under it, in real metres: its top (long side along the back wall) and height, and
-## how far from the back wall it stands.
-@export var table_size: Vector2 = Vector2(1.8, 0.9)
+## The table's height (its top is the plan's: HousePlan.TABLE).
 @export var table_height: float = 0.75
-@export var table_from_wall: float = 0.25
 ## The terrarium's terrain: chunks across, up and along the table, each this many world
 ## metres, and where its surface sits (TerrariumTerrain.surface_layer and offset).
 @export var terrarium_chunks: Vector3i = Vector3i(4, 3, 8)
@@ -65,6 +72,9 @@ const ZONE_LOOK: Dictionary = {
 @export var terrarium_surface_offset: float = -6.0
 @export_range(0.0, 2.0, 0.05) var terrarium_vegetation: float = 0.6
 
+## This world's plan, and its seed.
+var plan: HousePlan
+var _plan_seed: int = 0
 var _crawlspace: CrawlspaceBuilder
 var _s: float = 80.0
 var _rect: Rect2
@@ -77,7 +87,58 @@ var _terrarium_terrain: TerrariumTerrain
 
 func _ready() -> void:
 	add_to_group(Atmosphere.ZONE_GROUP)
+	if plan_the_map:
+		_plan_map()
 	call_deferred("build")
+
+
+## The plan's seed: the world's, so a saved world gets the same house; a scene run straight from
+## the editor never passes through the loading screen, so it rolls a fresh one.
+func _roll_seed() -> int:
+	var terrain: Node = get_node_or_null(terrain_path)
+	var seed_value: int = (int(terrain.get("noise_seed")) if terrain != null else 0) * 31 + 17
+	if LoadingScreen.last_terrain_seed == 0:
+		seed_value += randi() % 1000000
+	return seed_value
+
+
+## Plans the house and lays the map out round it: the terrain's size, the crawlspace's region,
+## the garden's yard and where the lakes may not go. Runs before the others are ready.
+func _plan_map() -> void:
+	var terrain: OpenTerrain = get_node_or_null(terrain_path) as OpenTerrain
+	var crawlspace: CrawlspaceBuilder = get_node_or_null(crawlspace_path) as CrawlspaceBuilder
+	var garden: GardenBuilder = get_node_or_null(garden_path) as GardenBuilder
+	if terrain == null or crawlspace == null:
+		push_warning("[House] No terrain or crawlspace to plan the map round.")
+		return
+	_plan_seed = _roll_seed()
+	plan = HousePlan.generate(_plan_seed)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _plan_seed + 5
+	var scale_value: float = crawlspace.structure_scale
+	var chunk: float = terrain.chunk_size
+	var yard: float = rng.randf_range(YARD_MIN, YARD_MAX)
+	terrain.chunks_x = ceili((BACK_MARGIN + plan.depth + yard) * scale_value / chunk)
+	terrain.chunks_z = ceili((plan.length + END_MARGIN * 2.0) * scale_value / chunk)
+	var half := Vector2(terrain.chunks_x, terrain.chunks_z) * chunk * 0.5
+	var middle := Vector2(terrain.global_position.x, terrain.global_position.z)
+	var size := Vector2(plan.depth, plan.length) * scale_value
+	var back_x: float = middle.x - half.x + BACK_MARGIN * scale_value
+	var slide: float = maxf(half.y * 2.0 - END_MARGIN * 2.0 * scale_value - size.y, 0.0)
+	var start_z: float = middle.y - half.y + END_MARGIN * scale_value + rng.randf() * slide
+	var house := Rect2(back_x, start_z, size.x, size.y)
+	crawlspace.region = house
+	crawlspace.floor_gap_near = house.position.y + plan.gap_along * scale_value
+	# Within the living room's stretch of the back wall, clear of its walls.
+	var living: Rect2 = plan.inner_rect(plan.living_rect()).grow(-0.2)
+	crawlspace.floor_gap_span = (
+		Vector2(living.position.y, living.end.y) * scale_value + Vector2.ONE * house.position.y
+	)
+	if garden != null:
+		garden.region = Rect2(
+			house.end.x, house.position.y, middle.x + half.x - house.end.x, size.y
+		)
+	terrain.dry_areas = [house.grow(DRY_MARGIN * scale_value)]
 
 
 func build() -> void:
@@ -91,16 +152,37 @@ func build() -> void:
 	_rect = _crawlspace.get_house_rect()
 	_floor_y = _crawlspace.get_floor_y()
 	_ceiling_y = _floor_y + wall_height * _s
-	_wall = wall_thickness * _s
+	_wall = HousePlan.WALL * _s
+	if plan == null:
+		_plan_seed = _roll_seed()
+		plan = HousePlan.generate(_plan_seed)
+		plan.depth = _rect.size.x / _s
+		plan.length = _rect.size.y / _s
 	_build_walls()
+	_build_partitions()
 	_build_ceiling_and_roof()
-	_build_light()
+	_build_lights()
 	if terrarium:
 		_build_terrarium()
+	_build_furniture()
 	print(
 		(
-			"[House] Built %.0fx%.0f m house at 1:%.0f, floor %.0f m over the dirt, %.0f m to the ceiling"
-			% [_rect.size.x, _rect.size.y, _s, _floor_y - _dirt_y(), _ceiling_y - _floor_y]
+			(
+				"[House] Built a %d-bedroom, %d-bathroom house, %.1f x %.1f m (%.0fx%.0f m at 1:%.0f), "
+				+ "%d pieces of furniture, floor %.0f m over the dirt, %.0f m to the ceiling"
+			)
+			% [
+				plan.bedrooms,
+				plan.bathrooms,
+				plan.depth,
+				plan.length,
+				_rect.size.x,
+				_rect.size.y,
+				_s,
+				plan.furniture.size(),
+				_floor_y - _dirt_y(),
+				_ceiling_y - _floor_y
+			]
 		)
 	)
 
@@ -120,6 +202,10 @@ func get_zone() -> Dictionary:
 		return {}
 	var zone: Dictionary = ZONE_LOOK.duplicate()
 	zone["box"] = get_inside()
+	# The haze starts and thickens further off in a bigger house, so its far rooms stay clear.
+	var span: float = maxf(_rect.size.x, _rect.size.y)
+	zone["fog_begin"] = maxf(float(ZONE_LOOK["fog_begin"]), span * 0.6)
+	zone["fog_end"] = maxf(float(ZONE_LOOK["fog_end"]), span * 2.0)
 	return zone
 
 
@@ -136,6 +222,15 @@ func get_inside() -> AABB:
 	)
 
 
+## A point of the plan (real metres across and along the house) in the world, at a height.
+func _world(plan_point: Vector2, height: float = 0.0) -> Vector3:
+	return Vector3(
+		_rect.position.x + plan_point.x * _s,
+		_floor_y + height,
+		_rect.position.y + plan_point.y * _s
+	)
+
+
 func _dirt_y() -> float:
 	var terrain: Node = get_node_or_null(_crawlspace.terrain_path)
 	if terrain == null or not terrain.has_method("get_surface_height_at"):
@@ -144,11 +239,11 @@ func _dirt_y() -> float:
 	return float(terrain.call("get_surface_height_at", Vector3(middle.x, 0.0, middle.y)))
 
 
-# --- Walls --------------------------------------------------------------------------------------
+# --- Outside walls ------------------------------------------------------------------------------
 
 
-## The four walls, numbered as the crawlspace numbers its own (0/1: -z/+z, 2/3: -x/+x); the one
-## over the crawlspace's open wall faces the garden and has the windows and the door.
+## The four walls, numbered as the crawlspace numbers its own (0/1: -z/+z, 2/3: -x/+x), with the
+## plan's windows and the door to the garden.
 func _build_walls() -> void:
 	var walls := Node3D.new()
 	walls.name = "Walls"
@@ -157,19 +252,20 @@ func _build_walls() -> void:
 		var along_x: bool = wall < 2
 		var length: float = _rect.size.x if along_x else _rect.size.y
 		var openings: Array = []
-		if wall == _crawlspace.open_wall:
-			for offset: float in window_offsets:
-				openings.append(
-					[
-						offset * _s,
-						window_size.x * _s,
-						window_sill * _s,
-						(window_sill + window_size.y) * _s,
-						false
-					]
-				)
-			openings.append([door_offset * _s, door_size.x * _s, 0.0, door_size.y * _s, true])
-		openings.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		for opening: Dictionary in plan.openings:
+			if int(opening["wall"]) != wall:
+				continue
+			var sill: float = opening["sill"]
+			openings.append(
+				[
+					float(opening["along"]) * _s - length * 0.5,
+					float(opening["width"]) * _s,
+					sill * _s,
+					(sill + float(opening["height"])) * _s,
+					opening["door"]
+				]
+			)
+		openings.sort_custom(func(first: Array, second: Array) -> bool: return first[0] < second[0])
 		var cursor: float = -length * 0.5
 		var top: float = _ceiling_y - _floor_y
 		for opening: Array in openings:
@@ -275,6 +371,60 @@ func _door(parent: Node3D, wall: int, along: float, width: float, height: float)
 	_collider(parent, "DoorCollider", size, center)
 
 
+# --- Inside walls -------------------------------------------------------------------------------
+
+
+## The plan's inside walls, floor to ceiling and painted both sides, with open doorways (a
+## header over each), each kept to the inside of the outside walls.
+func _build_partitions() -> void:
+	var walls := Node3D.new()
+	walls.name = "InsideWalls"
+	add_child(walls)
+	var top: float = _ceiling_y - _floor_y
+	var doorway_top: float = HousePlan.DOORWAY.y * _s
+	for partition: Dictionary in plan.partitions:
+		var from: Vector2 = partition["from"]
+		var to: Vector2 = partition["to"]
+		var along_z: bool = absf(to.y - from.y) > absf(to.x - from.x)
+		var start: float = minf(from.y, to.y) if along_z else minf(from.x, to.x)
+		var end: float = maxf(from.y, to.y) if along_z else maxf(from.x, to.x)
+		var line: float = from.x if along_z else from.y
+		var reversed: bool = (to.y < from.y) if along_z else (to.x < from.x)
+		var limit: float = plan.length if along_z else plan.depth
+		var low: float = maxf(start, HousePlan.WALL)
+		var high: float = minf(end, limit - HousePlan.WALL)
+		var gaps: Array = []
+		for middle: float in partition["doorways"]:
+			var at: float = (end - middle) if reversed else (start + middle)
+			gaps.append([at - HousePlan.DOORWAY.x * 0.5, at + HousePlan.DOORWAY.x * 0.5])
+		gaps.sort_custom(func(first: Array, second: Array) -> bool: return first[0] < second[0])
+		var cursor: float = low
+		for gap: Array in gaps:
+			_partition_piece(walls, along_z, line, cursor, float(gap[0]), 0.0, top)
+			_partition_piece(walls, along_z, line, float(gap[0]), float(gap[1]), doorway_top, top)
+			cursor = float(gap[1])
+		_partition_piece(walls, along_z, line, cursor, high, 0.0, top)
+
+
+## A stretch of inside wall: along z or x on a line, from `from` to `to` (plan metres), from
+## `low` to `high` over the floor (world metres).
+func _partition_piece(
+	parent: Node3D, along_z: bool, line: float, from: float, to: float, low: float, high: float
+) -> void:
+	if to - from < 0.005 or high - low < 0.01:
+		return
+	var middle: float = (from + to) * 0.5
+	var plan_point := Vector2(line, middle) if along_z else Vector2(middle, line)
+	var center: Vector3 = _world(plan_point, (low + high) * 0.5)
+	var thickness: float = HousePlan.PARTITION * _s
+	var run: float = (to - from) * _s
+	var size := (
+		Vector3(thickness, high - low, run) if along_z else Vector3(run, high - low, thickness)
+	)
+	_mesh_box(parent, "Partition", size, center, _material(PAINT_COLOR))
+	_collider(parent, "PartitionCollider", size, center)
+
+
 # --- Ceiling and roof ---------------------------------------------------------------------------
 
 
@@ -292,7 +442,7 @@ func _build_ceiling_and_roof() -> void:
 	var along_z: bool = _rect.size.y >= _rect.size.x
 	var half_across: float = (_rect.size.x if along_z else _rect.size.y) * 0.5 + roof_overhang * _s
 	var half_along: float = (_rect.size.y if along_z else _rect.size.x) * 0.5 + roof_overhang * _s
-	var rise: float = roof_rise * _s
+	var rise: float = (half_across - roof_overhang * _s) * roof_pitch
 	var eave_y: float = _ceiling_y + thickness
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -345,59 +495,70 @@ func _triangle(surface: SurfaceTool, points: Array[Vector3]) -> void:
 # --- Inside -------------------------------------------------------------------------------------
 
 
-## A shaded lamp in the middle of the ceiling, lighting the room.
-func _build_light() -> void:
-	var inside: AABB = get_inside()
-	var lamp := OmniLight3D.new()
-	lamp.name = "CeilingLight"
-	lamp.light_color = LIGHT_COLOR
-	lamp.light_energy = 2.2
-	lamp.omni_range = maxf(inside.size.x, inside.size.z) * 0.8
-	lamp.omni_attenuation = 0.8
-	lamp.shadow_enabled = true
-	lamp.position = Vector3(inside.get_center().x, _ceiling_y - 0.25 * _s, inside.get_center().z)
-	add_child(lamp)
-	var shade := MeshInstance3D.new()
-	shade.name = "LampShade"
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.12 * _s
-	mesh.bottom_radius = 0.2 * _s
-	mesh.height = 0.15 * _s
-	shade.mesh = mesh
+## A shaded lamp in the middle of every room's ceiling; the living room's casts shadows.
+func _build_lights() -> void:
+	var lights := Node3D.new()
+	lights.name = "Lights"
+	add_child(lights)
 	var glow := StandardMaterial3D.new()
 	glow.albedo_color = LIGHT_COLOR
 	glow.emission_enabled = true
 	glow.emission = LIGHT_COLOR
 	glow.emission_energy_multiplier = 1.5
-	shade.material_override = glow
-	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	shade.position = lamp.position + Vector3.UP * 0.1 * _s
-	add_child(shade)
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.12 * _s
+	mesh.bottom_radius = 0.2 * _s
+	mesh.height = 0.15 * _s
+	for room: Dictionary in plan.rooms:
+		var rect: Rect2 = room["rect"]
+		var kind: int = room["kind"]
+		var lamp := OmniLight3D.new()
+		lamp.name = "%sLight" % HousePlan.Kind.keys()[kind].capitalize().replace(" ", "")
+		lamp.light_color = LIGHT_COLOR
+		lamp.light_energy = 2.2 if kind == HousePlan.Kind.LIVING else 1.6
+		lamp.omni_range = maxf(rect.size.x, rect.size.y) * 0.8 * _s
+		lamp.omni_attenuation = 0.8
+		lamp.shadow_enabled = kind == HousePlan.Kind.LIVING
+		lamp.position = _world(rect.get_center(), _ceiling_y - _floor_y - 0.25 * _s)
+		lights.add_child(lamp)
+		var shade := MeshInstance3D.new()
+		shade.name = "LampShade"
+		shade.mesh = mesh
+		shade.material_override = glow
+		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shade.position = lamp.position + Vector3.UP * 0.1 * _s
+		lights.add_child(shade)
 
 
-## The table against the back wall (the one opposite the garden) and the terrarium on it. The
-## table stands clear of the rotted gap in the floor.
+## The plan's furniture, clear of the table and of the rotted gap in the floor.
+func _build_furniture() -> void:
+	var keep_clear: Array[Rect2] = []
+	var gap: Rect2 = _crawlspace.get_floor_gap()
+	if gap.has_area():
+		keep_clear.append(Rect2((gap.position - _rect.position) / _s, gap.size / _s).grow(0.3))
+	plan.furnish(_plan_seed + 11, keep_clear)
+	var furniture := Node3D.new()
+	furniture.name = "Furniture"
+	add_child(furniture)
+	for piece: Dictionary in plan.furniture:
+		var placement := InteriorRoomFurniture.Placement.new()
+		placement.furniture_type = piece["type"]
+		placement.position = _world(piece["at"])
+		placement.rotation_y = piece["yaw"]
+		var body: StaticBody3D = InteriorFurnitureBuilder.build(placement, _s)
+		body.collision_layer = MapInfo.STRUCTURE_LAYER
+		body.collision_mask = 0
+		furniture.add_child(body)
+
+
+## The table against the living room's back wall (the one opposite the garden) and the
+## terrarium on it. The table stands clear of the rotted gap in the floor.
 func _build_terrarium() -> void:
 	var inside: AABB = get_inside()
-	var back_wall: int = _opposite(_crawlspace.open_wall)
-	var along_z: bool = back_wall >= 2
-	var top_size := Vector3(table_size.y, 0.04, table_size.x) * _s
-	if not along_z:
-		top_size = Vector3(table_size.x, 0.04, table_size.y) * _s
-	var depth: float = top_size.x if along_z else top_size.z
-	var from_wall: float = table_from_wall * _s + depth * 0.5
-	var center: Vector3 = inside.get_center()
-	match back_wall:
-		0:
-			center.z = inside.position.z + from_wall
-		1:
-			center.z = inside.end.z - from_wall
-		2:
-			center.x = inside.position.x + from_wall
-		3:
-			center.x = inside.end.x - from_wall
+	var top_size := Vector3(HousePlan.TABLE.y, 0.04, HousePlan.TABLE.x) * _s
+	var center: Vector3 = _world(plan.table.get_center())
 	# Slide along the wall clear of the rotted gap in the floor if the table would stand by it:
-	# toward the roomier end of the wall, just far enough, and still inside the room.
+	# away from the gap, just far enough, and still inside the house.
 	var gap: Rect2 = _crawlspace.get_floor_gap()
 	var margin: float = 0.3 * _s
 	var footprint := Rect2(
@@ -405,22 +566,20 @@ func _build_terrarium() -> void:
 	)
 	if gap.has_area() and footprint.grow(margin).intersects(gap):
 		var middle: Vector2 = gap.get_center()
-		if along_z:
-			var toward: float = 1.0 if middle.y < inside.get_center().z else -1.0
-			var edge: float = gap.end.y if toward > 0.0 else gap.position.y
-			center.z = clampf(
-				edge + toward * (top_size.z * 0.5 + margin),
-				inside.position.z + top_size.z * 0.5,
-				inside.end.z - top_size.z * 0.5
-			)
-		else:
-			var toward: float = 1.0 if middle.x < inside.get_center().x else -1.0
-			var edge: float = gap.end.x if toward > 0.0 else gap.position.x
-			center.x = clampf(
-				edge + toward * (top_size.x * 0.5 + margin),
-				inside.position.x + top_size.x * 0.5,
-				inside.end.x - top_size.x * 0.5
-			)
+		var toward: float = 1.0 if middle.y < center.z else -1.0
+		var edge: float = gap.end.y if toward > 0.0 else gap.position.y
+		center.z = clampf(
+			edge + toward * (top_size.z * 0.5 + margin),
+			inside.position.z + top_size.z * 0.5,
+			inside.end.z - top_size.z * 0.5
+		)
+	plan.table = Rect2(
+		(
+			Vector2(center.x - _rect.position.x, center.z - _rect.position.y) / _s
+			- Vector2(HousePlan.TABLE.y, HousePlan.TABLE.x) * 0.5
+		),
+		Vector2(HousePlan.TABLE.y, HousePlan.TABLE.x)
+	)
 	var top_y: float = _floor_y + table_height * _s
 	var table := Node3D.new()
 	table.name = "Table"
@@ -441,11 +600,8 @@ func _build_terrarium() -> void:
 		var size := Vector3(leg, leg_height, leg)
 		_mesh_box(table, "Leg", size, at, wood)
 		_collider(table, "LegCollider", size, at)
-	var chunks: Vector3i = terrarium_chunks
-	if not along_z:
-		chunks = Vector3i(terrarium_chunks.z, terrarium_chunks.y, terrarium_chunks.x)
 	var grid: TerrariumBudget.GridConfig = TerrariumBudget.derive_grid_from_chunks(
-		chunks, terrarium_chunk_size, 1.0
+		terrarium_chunks, terrarium_chunk_size, 1.0
 	)
 	var seed_value: int = _terrarium_seed()
 	var built: InteriorTerrariumSpawner.SpawnResult = InteriorTerrariumSpawner._build_at(
@@ -490,12 +646,6 @@ func _terrarium_seed() -> int:
 	var terrain: Node = get_node_or_null(_crawlspace.terrain_path)
 	var seed_value: int = int(terrain.get("noise_seed")) if terrain != null else 0
 	return seed_value * 7 + 54
-
-
-func _opposite(wall: int) -> int:
-	if wall < 0:
-		return 2
-	return wall + 1 if wall % 2 == 0 else wall - 1
 
 
 # --- Pieces -------------------------------------------------------------------------------------

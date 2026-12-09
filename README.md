@@ -26,13 +26,23 @@ Play
   attacks but mends the bugs under it, and the moth goes for whoever carries a lit torch
   while its wing dust chokes everything near it.
 - **The Backyard, Burrow's one world.** The garden, the crawlspace and the terrarium put
-  together around one house, on one terrain 832 m across (`scenes/backyard.tscn`). The yard
-  is fenced on three sides; the house stands on the fourth. A hatch at the foot of the house
-  leads in under it, into the crawlspace: dim and dusty, with the joists overhead, the
-  piers, ducts and pipes. A strip of subfloor has rotted away along the back wall, so a bug
-  that climbs the foundation's inside face comes up through it onto the floor of the house.
-  In the room there, a terrarium stands on a table: climb a leg, then the glass, and drop in
-  over the rim onto its own small terrain of moss, ferns, mushrooms and trees. The yard,
+  together around one house, on one terrain (`scenes/backyard.tscn`). The house is planned
+  from the world's seed (`HousePlan`): a one-storey ranch house of one to three bedrooms and
+  one bathroom up to one for each bedroom, about 7 by 7.5 m (1 bed, 1 bath) to 8 by 14.5 m
+  (3 and 3). A living room with the kitchen in it runs the depth of one end, with the door
+  out to the garden; a hall leads down the rest between two strips of bedrooms and
+  bathrooms, each with a doorway onto the hall and a window, and furniture against the
+  walls (beds, dressers and desks; toilets, sinks and tubs; counters, a couch, a TV and a
+  dining table). The map is laid out round the house before it builds: the terrain is just
+  big enough for the house and a 6.4 to 7.2 m yard in front of it (a 1-bed world builds
+  about 21,000 chunks, a 3-bed one about 34,000; the old fixed map built 9,000), the
+  crawlspace is its footprint and the fenced yard is as long as the house. A hatch at the
+  foot of the house leads in under it, into the crawlspace: dim and dusty, with the joists
+  overhead, the piers, ducts and pipes, and more debris under a bigger house. A strip of
+  subfloor has rotted away along the living room's back wall, so a bug that climbs the
+  foundation's inside face comes up through it onto the floor of the house. Beside it a
+  terrarium stands on a table: climb a leg, then the glass, and drop in over the rim onto
+  its own small terrain of moss, ferns, mushrooms and trees. The yard,
   the crawlspace and the house each have a look of their own: the light and the haze
   change as you go in and out (`Atmosphere`'s zones). Lakes and rivers keep out from under
   the house (the terrain's **Dry Areas**), and a game starts in the yard.
@@ -307,7 +317,8 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_cave_water.gd` | The aquifers: a column's level is steady and in range or dry, about the rolled share of the map is wet, a wall of rock stands on the border between two cells of different levels and nowhere with the water off, and a chunk's water sheet lies at its columns' levels in cave air only |
 | `test_terrain_liquids.gd` | The liquids on chunks seeded by hand: liquid falls to the floor and spreads level without losing volume, a wall holds a pool until a door is dug in it and the sides even out, a cell filled in pushes its liquid up, `liquid_at` gives the depth and the liquid, liquid waits at a chunk not built yet and runs in once it is, a dry chunk far from liquid is not kept, and the mesh is coloured by liquid |
 | `test_crops.gd` | Seeds and plants in Burrow: every kind has its numbers, a seed and both looks; a plant grows over its days and its stalk with it; plants keep their spacing; wild seeds suit the land; grown clover hides a bug from the hornets while it is in it; a grown cactus pricks an enemy and spares the colony |
-| `test_backyard.gd` | The backyard: Burrow plays it and the match modes the separate maps (full size and small); the ceiling over a point is the lowest covering it; the subfloor leaves the rotted gap by the back wall and covers the rest; the lighting zones carry every part of their look |
+| `test_backyard.gd` | The backyard: Burrow plays it and the match modes the separate maps (full size and small); the ceiling over a point is the lowest covering it; the subfloor leaves the rotted gap by the back wall and covers the rest; the gap comes up between the vents nearest the spot the house asks for, within the living room's stretch of wall; the lighting zones carry every part of their look |
+| `test_house_plan.gd` | The house's floor plan: every mix from 1 bed and 1 bath to 3 and 3 comes up, never more bathrooms than bedrooms; the rooms fill the house without overlapping; every bedroom and bathroom has one doorway onto the hall and a window; the openings fit their walls with one door out from the living room; the furniture stands in its rooms clear of doorways, the table, the floor gap and one another, with a bed in every bedroom and a toilet in every bathroom |
 | `test_lakes.gd` | The lakes: a bowl in a wet climate holds one lake just under its rim, half full at half the amount, none in a dry climate or at nothing, a chunk's seed fills the open cells under the lake's level and leaves those over it dry, no column down a pit's cliff stands dry under the water beside it, and caves made to open everywhere keep out of the top metres under the lake |
 | `test_liquid_gameplay.gd` | The liquids in play on a small wet map: a `LiquidSource` pours its volume into the lake, `LiquidHazards` hurts in sewage and not in water, a head under the lake runs out of breath, and `MapInfo` counts a point under it as under water |
 | `test_natural_terrain.gd` | The ground's natural shapes: a wet sloping valley drains into one river down its floor, cut into the ground and filled part way, none dry or at nothing; a seed rolls the same landform each time and every one turns up over the seeds, a basin sinks its middle by its depth and leaves the ground beyond it; erosion changes the surface and keeps it in range; caves keep to districts with solid rock between, the rock layers tilt, canyons add air under the tunnels, rooms open only beside a passage, shafts wander, and the underground is mostly rock |

@@ -53,6 +53,27 @@ func test_the_subfloor_leaves_the_rotted_gap_by_the_back_wall_and_covers_the_res
 	assert_almost_eq(area, extents.x * extents.z - gap.get_area(), 0.01, "the rest is floor")
 
 
+func test_the_gap_comes_up_between_the_vents_nearest_the_spot_asked_for_within_its_span() -> void:
+	var crawlspace := CrawlspaceBuilder.new()
+	autofree(crawlspace)
+	crawlspace.open_wall = 3
+	crawlspace._s = 80.0
+	crawlspace._center = Vector3(-200.0, 0.0, 0.0)
+	crawlspace._half = Vector3(300.0, 50.0, 500.0)
+	crawlspace._wall = 12.0
+	crawlspace._vent_spacing = 2.0
+	var first: Rect2 = crawlspace._pick_floor_gap()
+	crawlspace.floor_gap_near = 210.0
+	var near: Rect2 = crawlspace._pick_floor_gap()
+	assert_lt(absf(near.get_center().y - 210.0), 80.0, "within half a vent spacing of the spot")
+	assert_ne(near.get_center().y, first.get_center().y)
+	# The vents' midpoints fall 160 m apart; a span ending just short of the nearest keeps it out.
+	crawlspace.floor_gap_span = Vector2(-500.0, near.get_center().y - 20.0)
+	var kept: Rect2 = crawlspace._pick_floor_gap()
+	assert_lte(kept.end.y, crawlspace.floor_gap_span.y, "whole within the span")
+	assert_almost_eq(kept.get_center().y, near.get_center().y - 160.0, 0.01, "the next one down")
+
+
 func test_no_tree_reaches_the_house() -> void:
 	var garden := GardenBuilder.new()
 	autofree(garden)
