@@ -110,6 +110,9 @@ const TREE_COUNT_MAX: int = 7
 const TREE_REACH_MIN: float = 2.0
 const TREE_REACH_MAX: float = 7.0
 const TREE_SPACING: float = 2.5
+## Round a whole lot: how far a trunk stands from the fence, and from a bed's edge.
+const TREE_FENCE_CLEAR: float = 0.4
+const TREE_BED_CLEAR: float = 0.8
 ## How far the scenery house (the garden map's, beyond the -x fence) may slide along that
 ## side from the middle, in real metres.
 const HOUSE_SLIDE: float = 1.5
@@ -414,7 +417,7 @@ static func _beside(rng: RandomNumberGenerator, anchor: Rect2, size: Vector2) ->
 ## The yard the beds stand in, in real metres from the garden's centre: inside the fence (or
 ## the house's wall) by BED_FENCE_MARGIN.
 func _bed_yard() -> Rect2:
-	var fence: AABB = _fence_box()
+	var fence: AABB = _yard_box()
 	var yard := Rect2(
 		(fence.position.x - _center.x) / _s,
 		(fence.position.z - _center.z) / _s,
@@ -1503,10 +1506,10 @@ func _build_fence() -> void:
 		Vector3(yard.position.x, 0.0, yard.end.z),
 	]
 	var barrier_top: float = get_ceiling_y() + 2.0 * _s
-	# The runs go round -z, +x, +z, -x; none along the house.
+	# The runs go round -z, +x, +z, -x; none along the house when the yard meets it.
 	var run_walls: Array[int] = [0, 3, 1, 2]
 	for run: int in corners.size():
-		if run_walls[run] == house_wall:
+		if run_walls[run] == house_wall and not _fences_the_lot():
 			continue
 		var from: Vector3 = corners[run]
 		var to: Vector3 = corners[(run + 1) % corners.size()]
@@ -1584,13 +1587,40 @@ func _build_fence() -> void:
 
 ## The yard: open ground under the sky (MapInfo.open_area).
 func get_open_rect() -> Rect2:
-	var box: AABB = _fence_box()
+	var box: AABB = _yard_box()
 	return Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
 
 
-## Where the chain-link runs: the play bounds, or, with the house beside the yard, the yard
-## inset on its other three sides and meeting the house's wall on that one.
+## Where the chain-link runs: round the play bounds, or, with the house beside the yard, round
+## the whole lot (a little in from the edge of the dirt), the house, the yard and the ground
+## behind and beside the house all inside it.
 func _fence_box() -> AABB:
+	var box: AABB = get_play_bounds()
+	if not _fences_the_lot():
+		return box
+	var terrain: OpenTerrain = (
+		_terrain if _terrain != null else get_node_or_null(terrain_path) as OpenTerrain
+	)
+	var dirt_half: Vector3 = terrain.get_world_extents() * 0.5
+	var dirt_center: Vector3 = terrain.global_position
+	var inset: float = FENCE_INSET * structure_scale
+	return AABB(
+		Vector3(
+			dirt_center.x - dirt_half.x + inset, box.position.y, dirt_center.z - dirt_half.z + inset
+		),
+		Vector3((dirt_half.x - inset) * 2.0, box.size.y, (dirt_half.z - inset) * 2.0)
+	)
+
+
+## Whether the fence goes round the whole lot (a house beside the yard, on a shared terrain).
+func _fences_the_lot() -> bool:
+	return house_wall >= 0 and region.has_area()
+
+
+## The yard in front of the house, where the beds stand and a game starts: the region inset as
+## the fence would be on its open sides, and right up to the house's wall on that one; the
+## whole fenced ground with no house beside it.
+func _yard_box() -> AABB:
 	var box: AABB = get_play_bounds()
 	if house_wall < 0 or not region.has_area():
 		return box
@@ -1611,7 +1641,8 @@ func _fence_box() -> AABB:
 	)
 
 
-## Big backyard trees beyond the fence: a trunk and a few canopy balls each, at _tree_spots.
+## Big backyard trees, beyond the fence or (round a whole lot) inside it: a trunk and a few
+## canopy balls each, at _tree_spots.
 func _build_trees() -> void:
 	var trees := Node3D.new()
 	trees.name = "Trees"
@@ -1662,15 +1693,24 @@ func _build_trees() -> void:
 func _tree_spots() -> Array[Vector3]:
 	var fence: AABB = _fence_box()
 	var yard := Rect2(fence.position.x, fence.position.z, fence.size.x, fence.size.z)
+	# Round a whole lot, trees grow inside its fence, clear of it, of the house and of the beds.
+	var lot: Rect2 = yard.grow(-TREE_FENCE_CLEAR * _s)
 	var spots: Array[Vector3] = []
 	var count: int = _rng.randi_range(TREE_COUNT_MIN, TREE_COUNT_MAX)
 	var tries: int = 0
 	while spots.size() < count and tries < count * 40:
 		tries += 1
-		var around: Rect2 = yard.grow(_rng.randf_range(TREE_REACH_MIN, TREE_REACH_MAX) * _s)
-		var flat: Vector2 = _on_outline(around, _rng.randf())
+		var flat: Vector2
+		if _fences_the_lot():
+			flat = Vector2(
+				_rng.randf_range(lot.position.x, lot.end.x),
+				_rng.randf_range(lot.position.y, lot.end.y)
+			)
+		else:
+			var around: Rect2 = yard.grow(_rng.randf_range(TREE_REACH_MIN, TREE_REACH_MAX) * _s)
+			flat = _on_outline(around, _rng.randf())
 		var spot := Vector3(flat.x, 0.0, flat.y)
-		if _too_near_house(spot):
+		if _too_near_house(spot) or _near_a_bed(spot):
 			continue
 		var crowded: bool = false
 		for other: Vector3 in spots:
@@ -1706,14 +1746,38 @@ func _too_near_house(spot: Vector3) -> bool:
 	var reach: float = (CANOPY_SPREAD + CANOPY_RADIUS_MAX + HOUSE_CLEARANCE) * _s
 	var low := Vector2(_center.x - _half.x, _center.z - _half.z)
 	var high := Vector2(_center.x + _half.x, _center.z + _half.z)
+	if house_wall < 0:
+		return spot.x < low.x + reach
+	# The house: beyond the yard's side on house_wall, as long as the yard is along it.
+	var far: float = 1.0e7
+	var house: Rect2
 	match house_wall:
 		0:
-			return spot.z < low.y + reach
+			house = Rect2(low.x, -far, high.x - low.x, far + low.y)
 		1:
-			return spot.z > high.y - reach
+			house = Rect2(low.x, high.y, high.x - low.x, far)
 		3:
-			return spot.x > high.x - reach
-	return spot.x < low.x + reach
+			house = Rect2(high.x, low.y, far, high.y - low.y)
+		_:
+			house = Rect2(-far, low.y, far + low.x, high.y - low.y)
+	var nearest := Vector2(
+		clampf(spot.x, house.position.x, house.end.x), clampf(spot.z, house.position.y, house.end.y)
+	)
+	return nearest.distance_to(Vector2(spot.x, spot.z)) < reach
+
+
+## Whether a tree's trunk at a spot would stand in a bed or crowd its edge.
+func _near_a_bed(spot: Vector3) -> bool:
+	for footprint: Dictionary in _footprints:
+		var center: Vector3 = footprint["center"]
+		var along_z: bool = footprint["along_z"]
+		var length: float = footprint["length"]
+		var width: float = footprint["width"]
+		var size := Vector2(width, length) if along_z else Vector2(length, width)
+		var bed := Rect2(Vector2(center.x, center.z) - size * 0.5, size)
+		if bed.grow(TREE_BED_CLEAR * _s).has_point(Vector2(spot.x, spot.z)):
+			return true
+	return false
 
 
 # --- Helpers ----------------------------------------------------------------------------------

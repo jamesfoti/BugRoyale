@@ -112,13 +112,20 @@ func test_no_tree_reaches_the_house() -> void:
 	var eaves: float = garden.region.position.x + house.roof_overhang * garden._s
 	assert_true(garden._too_near_house(Vector3(0.0, 0.0, -440.0)), "the tree that grew in")
 	assert_true(
-		garden._too_near_house(Vector3(eaves + reach - 1.0, 0.0, 600.0)), "a canopy over the eaves"
+		garden._too_near_house(Vector3(eaves + reach - 1.0, 0.0, 0.0)), "a canopy over the eaves"
 	)
 	var clear_x: float = (
 		garden.region.position.x + reach + GardenBuilder.HOUSE_CLEARANCE * garden._s + 1.0
 	)
 	assert_gt(clear_x - reach, eaves, "the clearance reaches past the eaves")
-	assert_false(garden._too_near_house(Vector3(clear_x, 0.0, 600.0)), "just clear")
+	assert_false(garden._too_near_house(Vector3(clear_x, 0.0, 0.0)), "just clear")
+	# The house is only as long as the yard: past its end, behind its line, there is room.
+	var past_the_end := Vector3(
+		garden.region.position.x - 100.0,
+		0.0,
+		256.0 + reach + GardenBuilder.HOUSE_CLEARANCE * garden._s + 1.0
+	)
+	assert_false(garden._too_near_house(past_the_end), "beside the house, clear of its end")
 	garden.house_wall = 0
 	assert_false(garden._too_near_house(Vector3(0.0, 0.0, 440.0)), "the house on the other side")
 
