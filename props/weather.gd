@@ -82,6 +82,9 @@ const RAIN_WIND: float = 0.5
 const STORM_WIND: float = 0.95
 const WINDY: float = 0.55
 const WIND_SLANT: float = 0.4
+## The visual layer of what the rain falls through (tree canopies): the drops' heightfield
+## leaves it out, so streaks show under a tree. Cameras and lights see every layer.
+const RAIN_THROUGH_LAYER: int = 1 << 11
 ## The most add_liquid places in one call.
 const POUR_MAX: float = 5.0
 ## Ground that has never held liquid has no cells for it until they are asked for (the first
@@ -308,6 +311,7 @@ func _build_streaks() -> void:
 	_streak_field.size = Vector3(STREAK_REACH * 2.4, STREAK_HEIGHT * 3.0, STREAK_REACH * 2.4)
 	_streak_field.resolution = GPUParticlesCollisionHeightField3D.RESOLUTION_256
 	_streak_field.update_mode = GPUParticlesCollisionHeightField3D.UPDATE_MODE_WHEN_MOVED
+	_streak_field.heightfield_mask = 0xFFFFF & ~RAIN_THROUGH_LAYER
 	add_child(_streak_field)
 
 

@@ -60,6 +60,12 @@ const GAP_LENGTH: float = 0.15
 ## least (a vent nearer is left out), in real metres.
 const HATCH_WIDTH: float = 0.6
 const HATCH_CLEAR: float = 0.4
+## Every vent is screened with galvanised wire mesh against critters (the hatch is the way in):
+## the mesh's pitch and wire, in real metres, and its colour.
+const SCREEN_PITCH: float = 0.012
+const SCREEN_WIRE: float = 0.0016
+const SCREEN_COLOR := Color(0.5, 0.52, 0.53)
+const CHAIN_LINK_SHADER: Shader = preload("res://shaders/chain_link.gdshader")
 ## The floor the debris and mushroom counts are for, in square real metres: a crawlspace under a
 ## bigger house (a region) gets that many more, up to DEBRIS_SHARE_MAX times.
 const DEBRIS_AREA: float = 25.6
@@ -891,8 +897,20 @@ func _build_foundation_walls(extents: Vector3) -> void:
 			_wall_piece(foundation, along_x, offset, left, right, bottom, opening[2])
 			_wall_piece(foundation, along_x, offset, left, right, opening[3], wall_top)
 			var lit: bool = opening[4] or index == lit_vent
-			if wall == open_wall:
-				# A plain hole onto the garden: its daylight is the sun's own.
+			if not opening[4]:
+				_vent_screen(
+					foundation,
+					along_x,
+					offset,
+					(left + right) * 0.5,
+					opening[2],
+					opening[3],
+					side,
+					right - left
+				)
+			if wall == open_wall or region.has_area():
+				# A plain hole onto open ground (the garden, on a shared map every side of the
+				# house): its daylight is the sun's own.
 				cursor = right
 				continue
 			_opening_light(
@@ -974,6 +992,51 @@ func _wall_piece(
 		position,
 		# In world space: the pieces round each opening carry on one wall's courses.
 		_material(CONCRETE_COLOR, 0.95, Detail.BLOCK if _block_masonry else Detail.POURED, 0, true),
+		MapInfo.STRUCTURE_LAYER
+	)
+
+
+## A vent's wire mesh screen across its outer face, which bugs bump into.
+func _vent_screen(
+	parent: Node3D,
+	along_x: bool,
+	offset: float,
+	along: float,
+	y_bottom: float,
+	y_top: float,
+	side: float,
+	width: float
+) -> void:
+	var height: float = y_top - y_bottom
+	var outward: Vector3 = Vector3(0.0, 0.0, side) if along_x else Vector3(side, 0.0, 0.0)
+	var middle: Vector3 = (
+		Vector3(_center.x + along, (y_bottom + y_top) * 0.5, _center.z + offset)
+		if along_x
+		else Vector3(_center.x + offset, (y_bottom + y_top) * 0.5, _center.z + along)
+	)
+	var face: Vector3 = middle + outward * (_wall * 0.5 - 0.01 * _s)
+	var sheet := MeshInstance3D.new()
+	sheet.name = "VentScreen"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(width, height)
+	sheet.mesh = quad
+	var wire := ShaderMaterial.new()
+	wire.shader = CHAIN_LINK_SHADER
+	wire.set_shader_parameter("sheet_size", Vector2(width, height))
+	wire.set_shader_parameter("mesh_pitch", SCREEN_PITCH * _s)
+	wire.set_shader_parameter("wire_width", SCREEN_WIRE * _s)
+	wire.set_shader_parameter("wire_color", SCREEN_COLOR)
+	sheet.material_override = wire
+	sheet.position = face
+	sheet.rotation.y = 0.0 if along_x else PI * 0.5
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(sheet)
+	var thin: float = 0.004 * _s
+	_collider(
+		parent,
+		"VentScreenCollider",
+		Vector3(width, height, thin) if along_x else Vector3(thin, height, width),
+		face,
 		MapInfo.STRUCTURE_LAYER
 	)
 

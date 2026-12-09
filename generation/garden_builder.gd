@@ -1757,6 +1757,9 @@ func _build_trees() -> void:
 				CANOPY_COLORS[_rng.randi() % CANOPY_COLORS.size()], 0.95
 			)
 			ball.position = canopy_center + offset
+			# Rain falls through the leaves (a canopy 5 m round would keep a whole patch of
+			# lawn dry of streaks, at a bug's size): left out of the drops' heightfield.
+			ball.layers = Weather.RAIN_THROUGH_LAYER
 			trees.add_child(ball)
 
 

@@ -52,6 +52,8 @@ const END_MAX: float = 3.0
 const YARD_MIN: float = 6.4
 const YARD_MAX: float = 7.2
 const DRY_MARGIN: float = 0.2
+## How far the siding over the framing (the skirt) stands proud of it, in real metres.
+const SKIRT_PROUD: float = 0.01
 ## Frames between looks at whether the camera is in the house (for the lamp's shadows).
 const SHADOW_CHECK_FRAMES: int = 10
 
@@ -192,6 +194,7 @@ func build() -> void:
 		plan.depth = _rect.size.x / _s
 		plan.length = _rect.size.y / _s
 	_build_walls()
+	_build_skirt()
 	_build_partitions()
 	_build_ceiling_and_roof()
 	_build_lights()
@@ -343,6 +346,36 @@ func _wall_piece(
 	else:
 		full.x = _wall
 	_collider(parent, "WallCollider", full, middle)
+
+
+## Siding down over the framing on every side: from the top of the foundation wall (under its
+## sill plate) up to the floor, flush with the walls above, so no sill, rim joist or joist end
+## shows outside.
+func _build_skirt() -> void:
+	var skirt := Node3D.new()
+	skirt.name = "Skirt"
+	add_child(skirt)
+	var low: float = _crawlspace.get_ceiling_y() - _crawlspace.sill_thickness * _s
+	var height: float = _floor_y - low
+	if height <= 0.0:
+		return
+	for wall: int in 4:
+		var along_x: bool = wall < 2
+		var length: float = _rect.size.x if along_x else _rect.size.y
+		# Set a little proud of the framing's outer face (in its plane the sill, the band joists
+		# and the joist ends would show through), as siding over a rim board is.
+		var side: float = -1.0 if wall % 2 == 0 else 1.0
+		var outward: Vector3 = Vector3(0.0, 0.0, side) if along_x else Vector3(side, 0.0, 0.0)
+		var center: Vector3 = _wall_line(wall) + outward * SKIRT_PROUD * _s
+		center.y = low + height * 0.5
+		var proud_length: float = length + SKIRT_PROUD * 2.0 * _s
+		var size := (
+			Vector3(proud_length, height, _wall)
+			if along_x
+			else Vector3(_wall, height, proud_length)
+		)
+		_mesh_box(skirt, "Siding", size, center, _material(SIDING_COLOR))
+		_collider(skirt, "SkirtCollider", size, center)
 
 
 ## The middle of a wall's centre line, on the floor.
