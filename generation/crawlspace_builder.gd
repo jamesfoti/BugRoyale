@@ -56,6 +56,10 @@ const SUBFLOOR: float = 0.02
 ## reaches in from the wall's inner face, and how long it runs along the wall.
 const GAP_DEPTH: float = 0.06
 const GAP_LENGTH: float = 0.15
+## The access hatch's width, and the masonry a vent leaves between itself and the hatch at
+## least (a vent nearer is left out), in real metres.
+const HATCH_WIDTH: float = 0.6
+const HATCH_CLEAR: float = 0.4
 ## The floor the debris and mushroom counts are for, in square real metres: a crawlspace under a
 ## bigger house (a region) gets that many more, up to DEBRIS_SHARE_MAX times.
 const DEBRIS_AREA: float = 25.6
@@ -852,10 +856,10 @@ func _build_foundation_walls(extents: Vector3) -> void:
 		var side: float = -1.0 if wall % 2 == 0 else 1.0
 		var length: float = extents.x if along_x else extents.z
 		var openings: Array = []
-		var vent_count: int = maxi(int(floor((length - 0.8 * _s) / spacing)), 1)
-		var first: float = -(vent_count - 1) * spacing * 0.5
-		for index: int in vent_count:
-			openings.append([first + index * spacing, vent_width, vent_bottom, vent_top, false])
+		for along: float in vent_spots(
+			length, spacing, vent_width, HATCH_WIDTH * _s if wall == _hatch_wall else 0.0, _s
+		):
+			openings.append([along, vent_width, vent_bottom, vent_top, false])
 		if wall == _hatch_wall:
 			# Access hatch in the middle of its wall: dirt level up to the joists.
 			var hatch_at: Vector3 = (
@@ -866,7 +870,7 @@ func _build_foundation_walls(extents: Vector3) -> void:
 			openings.append(
 				[
 					0.0,
-					0.6 * _s,
+					HATCH_WIDTH * _s,
 					_terrain.get_surface_height_at(hatch_at) - 0.03 * _s,
 					wall_top,
 					true
@@ -923,6 +927,24 @@ func _build_foundation_walls(extents: Vector3) -> void:
 			_wood(0 if along_x else 2),
 			MapInfo.STRUCTURE_LAYER
 		)
+
+
+## Where along a foundation wall (world metres from its middle) its vents go: every `spacing`,
+## centred, at least one; with a hatch in the middle of the wall (hatch_width over 0), none
+## nearer it than HATCH_CLEAR real metres of masonry.
+static func vent_spots(
+	length: float, spacing: float, vent_width: float, hatch_width: float, scale_value: float
+) -> PackedFloat32Array:
+	var spots := PackedFloat32Array()
+	var vent_count: int = maxi(int(floor((length - 0.8 * scale_value) / spacing)), 1)
+	var first: float = -(vent_count - 1) * spacing * 0.5
+	var keep_out: float = (hatch_width + vent_width) * 0.5 + HATCH_CLEAR * scale_value
+	for index: int in vent_count:
+		var along: float = first + index * spacing
+		if hatch_width > 0.0 and absf(along) < keep_out:
+			continue
+		spots.append(along)
+	return spots
 
 
 func _wall_piece(

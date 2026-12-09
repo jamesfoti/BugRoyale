@@ -74,6 +74,30 @@ func test_the_gap_comes_up_between_the_vents_nearest_the_spot_asked_for_within_i
 	assert_almost_eq(kept.get_center().y, near.get_center().y - 160.0, 0.01, "the next one down")
 
 
+func test_no_vent_crowds_the_crawlspace_hatch() -> void:
+	var scale_value: float = 80.0
+	var hatch: float = CrawlspaceBuilder.HATCH_WIDTH * scale_value
+	var vent: float = 0.4 * scale_value
+	var clear: float = CrawlspaceBuilder.HATCH_CLEAR * scale_value
+	var length: float = 300.0
+	while length < 1300.0:
+		var spacing: float = 1.4 * scale_value
+		while spacing <= 2.4 * scale_value:
+			var with_hatch: PackedFloat32Array = CrawlspaceBuilder.vent_spots(
+				length, spacing, vent, hatch, scale_value
+			)
+			var without: PackedFloat32Array = CrawlspaceBuilder.vent_spots(
+				length, spacing, vent, 0.0, scale_value
+			)
+			assert_gt(without.size(), 0, "a wall without the hatch always has a vent")
+			for along: float in with_hatch:
+				var masonry: float = absf(along) - (hatch + vent) * 0.5
+				assert_gte(masonry, clear - 0.001, "%.0f m wall: a vent beside the hatch" % length)
+				assert_true(without.has(along), "the rest keep their places")
+			spacing += 0.25 * scale_value
+		length += 37.0
+
+
 func test_no_tree_reaches_the_house() -> void:
 	var garden := GardenBuilder.new()
 	autofree(garden)
