@@ -62,77 +62,52 @@ const END_SEGMENTS: int = 14
 const BED_AISLE: float = 0.9144
 const BED_GAP: float = 0.3048
 
-## The beds, in real metres from the garden's centre: centre, length (along the bed), width,
-## whether the long side runs along z, what grows in it (plant: share of the planting grid)
-## and the trellis in it. Three rows across the yard with 3 ft paths between them (see
-## BED_AISLE): two big bean beds up front with arches; a lettuce bed in the middle between two
-## round beds with obelisks; a narrow pepper bed and a narrow lettuce bed at the back. In a row
-## the beds stand a little over a foot apart, end to end.
-const BEDS: Array[Dictionary] = [
+## What grows in a bed: each plant's share of the planting grid, how far apart they stand
+## (real metres), and whether it climbs (a wide bed of climbers gets arches). Every game plants
+## the first BED_STAPLES of these somewhere; the rest of the beds draw from all of them.
+const BED_CROPS: Array[Dictionary] = [
+	{"plants": {Plant.BEAN: 0.85, Plant.MARIGOLD: 0.15}, "spacing": 0.17, "climbs": true},
 	{
-		"center": Vector2(-1.36, 1.85),
-		"length": 2.4,
-		"width": 1.2,
-		"along_z": false,
-		"trellis": Trellis.ARCHES,
-		"plants": {Plant.BEAN: 0.85, Plant.MARIGOLD: 0.15},
-		"spacing": 0.17
-	},
-	{
-		"center": Vector2(1.36, 1.85),
-		"length": 2.4,
-		"width": 1.2,
-		"along_z": false,
-		"trellis": Trellis.ARCHES,
-		"plants": {Plant.BEAN: 0.9, Plant.MARIGOLD: 0.1},
-		"spacing": 0.16
-	},
-	{
-		"center": Vector2(0.0, -0.3),
-		"length": 2.0,
-		"width": 1.2,
-		"along_z": false,
-		"trellis": Trellis.NONE,
 		"plants": {Plant.LETTUCE: 0.55, Plant.RED_LETTUCE: 0.3, Plant.MARIGOLD: 0.15},
-		"spacing": 0.22
+		"spacing": 0.22,
+		"climbs": false
 	},
-	{
-		"center": Vector2(-1.95, -0.3),
-		"length": 1.2,
-		"width": 1.2,
-		"along_z": false,
-		"trellis": Trellis.OBELISK,
-		"plants": {Plant.PEPPER: 0.7, Plant.MARIGOLD: 0.3},
-		"spacing": 0.27
-	},
-	{
-		"center": Vector2(1.95, -0.3),
-		"length": 1.2,
-		"width": 1.2,
-		"along_z": false,
-		"trellis": Trellis.OBELISK,
-		"plants": {Plant.PEPPER: 0.7, Plant.MARIGOLD: 0.3},
-		"spacing": 0.27
-	},
-	{
-		"center": Vector2(-1.175, -2.15),
-		"length": 2.4,
-		"width": 0.6,
-		"along_z": false,
-		"trellis": Trellis.NONE,
-		"plants": {Plant.PEPPER: 0.75, Plant.MARIGOLD: 0.25},
-		"spacing": 0.27
-	},
-	{
-		"center": Vector2(1.375, -2.15),
-		"length": 2.0,
-		"width": 0.6,
-		"along_z": false,
-		"trellis": Trellis.NONE,
-		"plants": {Plant.LETTUCE: 0.5, Plant.RED_LETTUCE: 0.5},
-		"spacing": 0.21
-	},
+	{"plants": {Plant.PEPPER: 0.75, Plant.MARIGOLD: 0.25}, "spacing": 0.27, "climbs": false},
+	{"plants": {Plant.LETTUCE: 0.5, Plant.RED_LETTUCE: 0.5}, "spacing": 0.21, "climbs": false},
+	{"plants": {Plant.BEAN: 1.0}, "spacing": 0.17, "climbs": true},
+	{"plants": {Plant.PEPPER: 0.7, Plant.MARIGOLD: 0.3}, "spacing": 0.27, "climbs": false},
 ]
+const BED_STAPLES: int = 3
+## Bed sizes, in real metres, as raised beds are sold: a long bed's widths and lengths (at
+## least half as long again as it is wide), and a round bed's across.
+const BED_WIDTHS: Array[float] = [0.6, 0.9, 1.2]
+const BED_LENGTHS: Array[float] = [1.5, 1.8, 2.0, 2.4, 3.0]
+const ROUND_BED_SIZES: Array[float] = [0.9, 1.2]
+const ROUND_BED_CHANCE: float = 0.3
+## How many beds a game tries for, how many tries it spends, and how far in from the fence a
+## bed stands at least (real metres).
+const BED_COUNT_MIN: int = 5
+const BED_COUNT_MAX: int = 9
+const BED_TRIES: int = 400
+const BED_FENCE_MARGIN: float = 0.15
+## The share of beds set beside one already down (end to end, or across a path, lined up on an
+## edge or the middle), so rows and pairs form; the rest go anywhere.
+const BED_BESIDE_CHANCE: float = 0.65
+## Bed centres snap to this (real metres): beds that line up, line up exactly.
+const BED_SNAP: float = 0.05
+## A round bed has an obelisk this often; a wide bed of climbers (BED_ARCH_WIDTH or more) arches.
+const OBELISK_CHANCE: float = 0.7
+const BED_ARCH_WIDTH: float = 0.9
+## Backyard trees beyond the fence: how many, how far out past the fence (real metres), and
+## how far apart their trunks stand at least.
+const TREE_COUNT_MIN: int = 4
+const TREE_COUNT_MAX: int = 7
+const TREE_REACH_MIN: float = 2.0
+const TREE_REACH_MAX: float = 7.0
+const TREE_SPACING: float = 2.5
+## How far the scenery house (the garden map's, beyond the -x fence) may slide along that
+## side from the middle, in real metres.
+const HOUSE_SLIDE: float = 1.5
 
 @export var terrain_path: NodePath = ^"../TerrainWorld"
 ## World metres per real metre.
@@ -175,6 +150,12 @@ var _drawn_plants: Array = []
 ## "along_z"}.
 var _footprints: Array[Dictionary] = []
 var _built: bool = false
+## This game's beds (see lay_out_beds), in real metres from the garden's centre, and the seed
+## everything here grows from: laid out once, before the terrain builds, so the soil under each
+## bed is in its first build.
+var _beds: Array[Dictionary] = []
+var _seed_value: int = 0
+var _laid_out: bool = false
 
 
 func _ready() -> void:
@@ -208,9 +189,16 @@ func _fill_beds() -> void:
 	_terrain = terrain
 	_s = structure_scale
 	_frame(terrain)
+	_seed_value = garden_seed + int(terrain.noise_seed)
+	if LoadingScreen.last_terrain_seed == 0:
+		_seed_value += randi() % 1000000
+	var layout_rng := RandomNumberGenerator.new()
+	layout_rng.seed = _seed_value
+	_beds = lay_out_beds(layout_rng, _bed_yard(), _bed_stays_dry)
+	_laid_out = true
 	var solids: Array[Dictionary] = []
 	var footings: Array[Dictionary] = []
-	for bed: Dictionary in BEDS:
+	for bed: Dictionary in _beds:
 		var footprint: Dictionary = _bed_footprint(bed)
 		var base: Vector3 = footprint["center"]
 		var soil_top: float = (bed_height - SOIL_DROP) * _s
@@ -277,6 +265,168 @@ static func bed_rect(bed: Dictionary) -> Rect2:
 	var width: float = float(bed["width"])
 	var size := Vector2(width, length) if bool(bed["along_z"]) else Vector2(length, width)
 	return Rect2((bed["center"] as Vector2) - size * 0.5, size)
+
+
+## This game's beds inside a yard (real metres from the garden's centre): five to nine, set
+## down one at a time where each bed, the new one with them, keeps the gardener's spacing
+## (keeps_bed_spacing) and `is_open` (a Callable taking the bed's Rect2, when given) allows.
+## The staple crops go in first, so every game grows them.
+static func lay_out_beds(
+	rng: RandomNumberGenerator, yard: Rect2, is_open: Callable = Callable()
+) -> Array[Dictionary]:
+	var beds: Array[Dictionary] = []
+	var rects: Array[Rect2] = []
+	var target: int = rng.randi_range(BED_COUNT_MIN, BED_COUNT_MAX)
+	var staples: Array[int] = []
+	for crop: int in BED_STAPLES:
+		staples.insert(rng.randi_range(0, staples.size()), crop)
+	var tries: int = 0
+	while beds.size() < target and tries < BED_TRIES:
+		tries += 1
+		var crop: int = (
+			staples[beds.size()]
+			if beds.size() < staples.size()
+			else rng.randi_range(0, BED_CROPS.size() - 1)
+		)
+		var bed: Dictionary = _random_bed(rng, crop, rects, yard)
+		var rect: Rect2 = bed_rect(bed)
+		if not yard.encloses(rect):
+			continue
+		var with_it: Array[Rect2] = rects.duplicate()
+		with_it.append(rect)
+		if not keeps_bed_spacing(with_it):
+			continue
+		if is_open.is_valid() and not bool(is_open.call(rect)):
+			continue
+		beds.append(bed)
+		rects.append(rect)
+	return beds
+
+
+## Whether beds (their rects from above) are spaced as a gardener keeps them: every two at
+## least BED_GAP apart, and every bed with no other bed within BED_AISLE in front of at least
+## two of its sides. A bed that is off to one side diagonally counts against the side it is
+## further out from.
+static func keeps_bed_spacing(rects: Array[Rect2]) -> bool:
+	for index: int in rects.size():
+		var rect: Rect2 = rects[index]
+		var blocked: Array[bool] = [false, false, false, false]
+		for other_index: int in rects.size():
+			if other_index == index:
+				continue
+			var other: Rect2 = rects[other_index]
+			var gap := Vector2(
+				maxf(other.position.x - rect.end.x, rect.position.x - other.end.x),
+				maxf(other.position.y - rect.end.y, rect.position.y - other.end.y)
+			)
+			if Vector2(maxf(gap.x, 0.0), maxf(gap.y, 0.0)).length() < BED_GAP:
+				return false
+			if gap.x >= BED_AISLE or gap.y >= BED_AISLE:
+				continue
+			if gap.x >= gap.y:
+				blocked[0 if other.end.x <= rect.position.x else 1] = true
+			else:
+				blocked[2 if other.end.y <= rect.position.y else 3] = true
+		if blocked.count(false) < 2:
+			return false
+	return true
+
+
+## A bed of a crop: a random size and way round, beside a bed already down or anywhere in the
+## yard, and the trellis that suits it.
+static func _random_bed(
+	rng: RandomNumberGenerator, crop: int, rects: Array[Rect2], yard: Rect2
+) -> Dictionary:
+	var round_bed: bool = rng.randf() < ROUND_BED_CHANCE
+	var width: float = 0.0
+	var length: float = 0.0
+	if round_bed:
+		width = ROUND_BED_SIZES[rng.randi_range(0, ROUND_BED_SIZES.size() - 1)]
+		length = width
+	else:
+		width = BED_WIDTHS[rng.randi_range(0, BED_WIDTHS.size() - 1)]
+		var lengths: Array[float] = []
+		for candidate: float in BED_LENGTHS:
+			if candidate >= width * 1.5:
+				lengths.append(candidate)
+		length = lengths[rng.randi_range(0, lengths.size() - 1)]
+	var along_z: bool = rng.randf() < 0.5
+	var size := Vector2(width, length) if along_z else Vector2(length, width)
+	var center := Vector2(
+		rng.randf_range(yard.position.x + size.x * 0.5, yard.end.x - size.x * 0.5),
+		rng.randf_range(yard.position.y + size.y * 0.5, yard.end.y - size.y * 0.5)
+	)
+	if not rects.is_empty() and rng.randf() < BED_BESIDE_CHANCE:
+		center = _beside(rng, rects[rng.randi_range(0, rects.size() - 1)], size)
+	center = (center / BED_SNAP).round() * BED_SNAP
+	var recipe: Dictionary = BED_CROPS[crop]
+	var trellis: int = Trellis.NONE
+	if round_bed and rng.randf() < OBELISK_CHANCE:
+		trellis = Trellis.OBELISK
+	elif not round_bed and bool(recipe["climbs"]) and width >= BED_ARCH_WIDTH:
+		trellis = Trellis.ARCHES
+	return {
+		"center": center,
+		"length": length,
+		"width": width,
+		"along_z": along_z,
+		"trellis": trellis,
+		"plants": recipe["plants"],
+		"spacing": recipe["spacing"],
+	}
+
+
+## Where a bed of a size goes beside another: off one of its sides by a foot or a path (and a
+## little more), lined up with its near edge, its far edge or its middle.
+static func _beside(rng: RandomNumberGenerator, anchor: Rect2, size: Vector2) -> Vector2:
+	var gap: float = (BED_GAP if rng.randf() < 0.5 else BED_AISLE) + rng.randf_range(0.0, 0.25)
+	var side: int = rng.randi_range(0, 3)
+	var axis: int = 0 if side < 2 else 1
+	var across: int = 1 - axis
+	var center := Vector2.ZERO
+	if side == 0 or side == 2:
+		center[axis] = anchor.position[axis] - gap - size[axis] * 0.5
+	else:
+		center[axis] = anchor.end[axis] + gap + size[axis] * 0.5
+	match rng.randi_range(0, 2):
+		0:
+			center[across] = anchor.position[across] + size[across] * 0.5
+		1:
+			center[across] = anchor.end[across] - size[across] * 0.5
+		_:
+			center[across] = anchor.get_center()[across]
+	return center
+
+
+## The yard the beds stand in, in real metres from the garden's centre: inside the fence (or
+## the house's wall) by BED_FENCE_MARGIN.
+func _bed_yard() -> Rect2:
+	var fence: AABB = _fence_box()
+	var yard := Rect2(
+		(fence.position.x - _center.x) / _s,
+		(fence.position.z - _center.z) / _s,
+		fence.size.x / _s,
+		fence.size.z / _s
+	)
+	return yard.grow(-BED_FENCE_MARGIN)
+
+
+## Whether a bed's ground (real metres from the garden's centre) is out of the ponds and the
+## streams: its middle and its corners.
+func _bed_stays_dry(rect: Rect2) -> bool:
+	var points: Array[Vector2] = [
+		rect.get_center(),
+		rect.position,
+		rect.end,
+		Vector2(rect.position.x, rect.end.y),
+		Vector2(rect.end.x, rect.position.y),
+	]
+	for point: Vector2 in points:
+		var ground := Vector3(_center.x + point.x * _s, 0.0, _center.z + point.y * _s)
+		ground.y = _dirt_height(ground)
+		if _in_water(ground):
+			return false
+	return true
 
 
 ## Where a bed stands: its centre on the lowest dirt under its footprint, sunk a little, so
@@ -352,12 +502,12 @@ func build() -> void:
 		return
 	for child: Node in get_children():
 		child.queue_free()
-	var seed_value: int = garden_seed + int(_terrain.noise_seed)
-	if LoadingScreen.last_terrain_seed == 0:
-		seed_value += randi() % 1000000
-	_rng.seed = seed_value
 	_s = structure_scale
 	_frame(_terrain)
+	if not _laid_out:
+		_fill_beds()
+	# A second stream from the same seed: the beds' layout keeps the first.
+	_rng.seed = _seed_value + 1
 	var extents: Vector3 = _half * 2.0
 	_plantings.clear()
 	_drawn_plants.clear()
@@ -367,8 +517,8 @@ func build() -> void:
 	var beds := Node3D.new()
 	beds.name = "Beds"
 	add_child(beds)
-	for index: int in BEDS.size():
-		_build_bed(beds, BEDS[index], index + 1)
+	for index: int in _beds.size():
+		_build_bed(beds, _beds[index], index + 1)
 	_commit_plantings()
 	_build_lawn()
 	if house_wall < 0:
@@ -387,11 +537,11 @@ func build() -> void:
 				extents.x,
 				extents.z,
 				_s,
-				BEDS.size(),
+				_beds.size(),
 				bed_height * _s,
-				", ".join(_finishes.slice(0, BEDS.size())),
+				", ".join(_finishes.slice(0, _beds.size())),
 				_beds_on_solid_ground(),
-				BEDS.size(),
+				_beds.size(),
 				grass_tufts
 			]
 		)
@@ -409,7 +559,7 @@ func _deal_finishes() -> void:
 		_finishes.append("Zincalume")
 		return
 	var names: Array = BED_FINISHES.keys()
-	while _finishes.size() < BEDS.size():
+	while _finishes.size() < _beds.size():
 		var deck: Array = names.duplicate()
 		for index: int in range(deck.size() - 1, 0, -1):
 			var swap: int = _rng.randi_range(0, index)
@@ -1196,7 +1346,8 @@ func _build_house() -> void:
 	var ground_y: float = (
 		_dirt_height(Vector3(_center.x - _half.x + 1.0, 0.0, _center.z)) - 0.2 * _s
 	)
-	var center := Vector3(x_near - depth * 0.5, ground_y + wall_height * 0.5, _center.z + 0.8 * _s)
+	var slide: float = _rng.randf_range(-HOUSE_SLIDE, HOUSE_SLIDE) * _s
+	var center := Vector3(x_near - depth * 0.5, ground_y + wall_height * 0.5, _center.z + slide)
 	_box(house, "Walls", Vector3(depth, wall_height, length), center, _material(SIDING_COLOR, 0.9))
 	# Roof: a prism along z.
 	var ridge: float = 1.5 * _s
@@ -1381,31 +1532,14 @@ func _fence_box() -> AABB:
 	)
 
 
-## Big backyard trees beyond the fence: a trunk and a few canopy balls each.
+## Big backyard trees beyond the fence: a trunk and a few canopy balls each, at _tree_spots.
 func _build_trees() -> void:
 	var trees := Node3D.new()
 	trees.name = "Trees"
 	add_child(trees)
-	var spots: Array[Vector2] = [
-		Vector2(-2.0, -5.5),
-		Vector2(1.5, -6.0),
-		Vector2(4.5, -4.5),
-		Vector2(6.0, -0.5),
-		Vector2(5.5, 3.5),
-		Vector2(-1.5, -9.0),
-	]
-	for spot: Vector2 in spots:
-		var spot_at := Vector3(_center.x + spot.x * _s, 0.0, _center.z + spot.y * _s)
-		var at: Vector3 = _clear_of_house(spot_at)
+	for spot: Vector3 in _tree_spots():
+		var at: Vector3 = spot
 		at.y = _dirt_height(_center) - 0.3 * _s
-		# A tree moved off the house's side must not land inside the fence.
-		if at.x != spot_at.x or at.z != spot_at.z:
-			var fence: AABB = _fence_box()
-			var yard := Rect2(fence.position.x, fence.position.z, fence.size.x, fence.size.z)
-			if yard.has_point(Vector2(at.x, at.z)):
-				continue
-		if _in_water(Vector3(at.x, _dirt_height(at), at.z)):
-			continue
 		var trunk_height: float = _rng.randf_range(4.0, 6.0) * _s
 		var trunk_radius: float = _rng.randf_range(0.22, 0.32) * _s
 		_cylinder(
@@ -1443,22 +1577,64 @@ func _build_trees() -> void:
 			trees.add_child(ball)
 
 
-## A tree's trunk at a spot, moved out from the house's side (with the house beside the yard)
-## until its widest canopy stays clear of the house's wall line and the eaves over it.
-func _clear_of_house(at: Vector3) -> Vector3:
-	if house_wall < 0 or not region.has_area():
-		return at
+## Where this game's trees stand (world x/z): TREE_COUNT_MIN to TREE_COUNT_MAX of them, each
+## somewhere TREE_REACH_MIN to TREE_REACH_MAX out past the fence, TREE_SPACING from the
+## others, off the house's side and out of the water.
+func _tree_spots() -> Array[Vector3]:
+	var fence: AABB = _fence_box()
+	var yard := Rect2(fence.position.x, fence.position.z, fence.size.x, fence.size.z)
+	var spots: Array[Vector3] = []
+	var count: int = _rng.randi_range(TREE_COUNT_MIN, TREE_COUNT_MAX)
+	var tries: int = 0
+	while spots.size() < count and tries < count * 40:
+		tries += 1
+		var around: Rect2 = yard.grow(_rng.randf_range(TREE_REACH_MIN, TREE_REACH_MAX) * _s)
+		var flat: Vector2 = _on_outline(around, _rng.randf())
+		var spot := Vector3(flat.x, 0.0, flat.y)
+		if _too_near_house(spot):
+			continue
+		var crowded: bool = false
+		for other: Vector3 in spots:
+			crowded = crowded or other.distance_to(spot) < TREE_SPACING * _s
+		if crowded:
+			continue
+		spot.y = _dirt_height(spot)
+		if _in_water(spot):
+			continue
+		spots.append(spot)
+	return spots
+
+
+## The point a share (0 to 1) of the way round a rectangle's outline.
+static func _on_outline(rect: Rect2, share: float) -> Vector2:
+	var along: float = share * (rect.size.x + rect.size.y) * 2.0
+	if along < rect.size.x:
+		return rect.position + Vector2(along, 0.0)
+	along -= rect.size.x
+	if along < rect.size.y:
+		return Vector2(rect.end.x, rect.position.y + along)
+	along -= rect.size.y
+	if along < rect.size.x:
+		return Vector2(rect.end.x - along, rect.end.y)
+	along -= rect.size.x
+	return Vector2(rect.position.x, rect.end.y - along)
+
+
+## Whether a tree at a spot would reach the house: its widest canopy past the house's wall
+## line or under its eaves. The house is on `house_wall`'s side of the yard, or (the garden
+## map's scenery house) beyond the -x fence.
+func _too_near_house(spot: Vector3) -> bool:
 	var reach: float = (CANOPY_SPREAD + CANOPY_RADIUS_MAX + HOUSE_CLEARANCE) * _s
+	var low := Vector2(_center.x - _half.x, _center.z - _half.z)
+	var high := Vector2(_center.x + _half.x, _center.z + _half.z)
 	match house_wall:
 		0:
-			at.z = maxf(at.z, region.position.y + reach)
+			return spot.z < low.y + reach
 		1:
-			at.z = minf(at.z, region.end.y - reach)
-		2:
-			at.x = maxf(at.x, region.position.x + reach)
+			return spot.z > high.y - reach
 		3:
-			at.x = minf(at.x, region.end.x - reach)
-	return at
+			return spot.x > high.x - reach
+	return spot.x < low.x + reach
 
 
 # --- Helpers ----------------------------------------------------------------------------------

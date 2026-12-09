@@ -53,38 +53,76 @@ func test_the_subfloor_leaves_the_rotted_gap_by_the_back_wall_and_covers_the_res
 	assert_almost_eq(area, extents.x * extents.z - gap.get_area(), 0.01, "the rest is floor")
 
 
-func test_a_tree_by_the_house_moves_off_until_its_canopy_clears_the_eaves() -> void:
+func test_no_tree_reaches_the_house() -> void:
 	var garden := GardenBuilder.new()
 	autofree(garden)
 	garden._s = 80.0
 	garden.region = Rect2(-96.0, -256.0, 512.0, 512.0)
+	garden._center = Vector3(160.0, 0.0, 0.0)
+	garden._half = Vector3(256.0, 50.0, 256.0)
+	garden.house_wall = 2
 	var reach: float = (GardenBuilder.CANOPY_SPREAD + GardenBuilder.CANOPY_RADIUS_MAX) * garden._s
 	var house: HouseBuilder = autofree(HouseBuilder.new())
 	# The house stands past the yard's low x edge; its eaves reach back over the yard.
 	var eaves: float = garden.region.position.x + house.roof_overhang * garden._s
-	var spot := Vector3(0.0, 0.0, -440.0)
-	assert_eq(garden._clear_of_house(spot), spot, "no house beside the yard: where it was")
-	garden.house_wall = 2
-	var moved: Vector3 = garden._clear_of_house(spot)
-	assert_gt(moved.x - reach, eaves, "the widest canopy stops short of the eaves")
-	assert_eq(moved.z, spot.z, "moved only away from the house")
-	var far := Vector3(600.0, 0.0, 280.0)
-	assert_eq(garden._clear_of_house(far), far, "a tree well clear stays")
+	assert_true(garden._too_near_house(Vector3(0.0, 0.0, -440.0)), "the tree that grew in")
+	assert_true(
+		garden._too_near_house(Vector3(eaves + reach - 1.0, 0.0, 600.0)), "a canopy over the eaves"
+	)
+	var clear_x: float = (
+		garden.region.position.x + reach + GardenBuilder.HOUSE_CLEARANCE * garden._s + 1.0
+	)
+	assert_gt(clear_x - reach, eaves, "the clearance reaches past the eaves")
+	assert_false(garden._too_near_house(Vector3(clear_x, 0.0, 600.0)), "just clear")
+	garden.house_wall = 0
+	assert_false(garden._too_near_house(Vector3(0.0, 0.0, 440.0)), "the house on the other side")
 
 
-func test_the_beds_keep_a_path_on_two_sides_and_a_foot_on_the_others() -> void:
+func test_the_beds_are_laid_out_fresh_each_game_and_always_spaced_like_a_garden() -> void:
 	# The yard inside the fence on every garden map: 6.4 m of dirt, the fence half a metre in.
-	var yard_half: float = 3.2 - GardenBuilder.FENCE_INSET
+	var yard_half: float = 3.2 - GardenBuilder.FENCE_INSET - GardenBuilder.BED_FENCE_MARGIN
+	var yard := Rect2(-yard_half, -yard_half, yard_half * 2.0, yard_half * 2.0)
+	var layouts: Dictionary = {}
+	var fewest: int = 100
+	for seed_value: int in 60:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		var beds: Array[Dictionary] = GardenBuilder.lay_out_beds(rng, yard)
+		fewest = mini(fewest, beds.size())
+		assert_eq(_spacing_problems(beds, yard), [] as Array[String], "seed %d" % seed_value)
+		var crops: Dictionary = {}
+		for bed: Dictionary in beds:
+			crops[bed["plants"]] = true
+		for staple: int in GardenBuilder.BED_STAPLES:
+			assert_true(
+				crops.has(GardenBuilder.BED_CROPS[staple]["plants"]),
+				"seed %d grows crop %d" % [seed_value, staple]
+			)
+		var centers: Array = beds.map(func(bed: Dictionary) -> Vector2: return bed["center"])
+		layouts[str(centers)] = true
+		var again := RandomNumberGenerator.new()
+		again.seed = seed_value
+		var rebuilt: Array = GardenBuilder.lay_out_beds(again, yard).map(
+			func(bed: Dictionary) -> Vector2: return bed["center"]
+		)
+		assert_eq(rebuilt, centers, "seed %d rebuilds the same garden" % seed_value)
+	assert_eq(layouts.size(), 60, "every seed its own garden")
+	assert_gte(fewest, GardenBuilder.BED_STAPLES, "room for the staples every time")
+
+
+## What breaks the gardener's spacing in a layout: a bed outside the yard, two beds under a
+## foot apart, or a bed without a 3 ft path (no bed within it) on two of its sides. A bed off
+## to one side diagonally, within a path both ways, stands in front of the side it is further
+## out from.
+func _spacing_problems(beds: Array[Dictionary], yard: Rect2) -> Array[String]:
+	var problems: Array[String] = []
 	var rects: Array[Rect2] = []
-	for bed: Dictionary in GardenBuilder.BEDS:
+	for bed: Dictionary in beds:
 		rects.append(GardenBuilder.bed_rect(bed))
 	for index: int in rects.size():
 		var rect: Rect2 = rects[index]
-		var label: String = "bed %d" % (index + 1)
-		assert_true(
-			Rect2(-yard_half, -yard_half, yard_half * 2.0, yard_half * 2.0).encloses(rect),
-			label + " inside the fence"
-		)
+		if not yard.encloses(rect):
+			problems.append("bed %d outside the yard" % index)
 		# How far each side (-x, +x, -z, +z) is from the nearest bed in front of it.
 		var clear: Array[float] = [INF, INF, INF, INF]
 		for other_index: int in rects.size():
@@ -95,26 +133,24 @@ func test_the_beds_keep_a_path_on_two_sides_and_a_foot_on_the_others() -> void:
 				maxf(other.position.x - rect.end.x, rect.position.x - other.end.x),
 				maxf(other.position.y - rect.end.y, rect.position.y - other.end.y)
 			)
-			assert_gt(
-				Vector2(maxf(gap.x, 0.0), maxf(gap.y, 0.0)).length(),
-				GardenBuilder.BED_GAP,
-				"%s and bed %d a foot apart" % [label, other_index + 1]
-			)
-			var side: int = -1
-			var distance: float = 0.0
-			if gap.y < GardenBuilder.BED_AISLE and gap.x >= 0.0:
-				side = 0 if other.end.x <= rect.position.x else 1
-				distance = gap.x
-			elif gap.x < GardenBuilder.BED_AISLE and gap.y >= 0.0:
-				side = 2 if other.end.y <= rect.position.y else 3
-				distance = gap.y
-			if side >= 0:
-				clear[side] = minf(clear[side], distance)
+			var apart: float = Vector2(maxf(gap.x, 0.0), maxf(gap.y, 0.0)).length()
+			if apart < GardenBuilder.BED_GAP:
+				problems.append("beds %d and %d %.2f m apart" % [index, other_index, apart])
+			if gap.x >= gap.y:
+				var side: int = 0 if other.end.x <= rect.position.x else 1
+				if gap.y < GardenBuilder.BED_AISLE:
+					clear[side] = minf(clear[side], gap.x)
+			else:
+				var side: int = 2 if other.end.y <= rect.position.y else 3
+				if gap.x < GardenBuilder.BED_AISLE:
+					clear[side] = minf(clear[side], gap.y)
 		var paths: int = 0
 		for distance: float in clear:
 			if distance >= GardenBuilder.BED_AISLE:
 				paths += 1
-		assert_gte(paths, 2, label + " has a 3 ft path on two sides")
+		if paths < 2:
+			problems.append("bed %d has paths on %d sides" % [index, paths])
+	return problems
 
 
 func test_the_zones_carry_every_part_of_their_look() -> void:

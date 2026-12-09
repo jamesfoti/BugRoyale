@@ -45,8 +45,11 @@ Play
   open to the sky, on half the seeds ravines cut into the surface with leaning walls, and
   bedrock at the bottom; over the noise, regions of riddled and solid rock, depth bands
   parted by seams, bedding floors, shafts and, far down, halls. The terrarium is a 5 m tank on a coffee
-  table in a room scaled to match. In the garden the soil in the raised beds is terrain
-  too, dug and built on like the lawn. Whatever stands on the dirt (the crawlspace's piers
+  table in a room scaled to match. Every match's seed lays the garden out afresh: four to
+  eight raised beds of random sizes, round and long, set down where each keeps a gardener's
+  spacing (a 3 ft path on two sides, at least 1 ft on the others) and out of the ponds,
+  with every staple crop (beans, lettuce, peppers) in one; and the trees outside the fence,
+  clear of the house. The soil in the beds is terrain too, dug and built on like the lawn. Whatever stands on the dirt (the crawlspace's piers
   and furnace, the garden's beds) has a footing of solid ground from bedrock up, so it
   stands firm whether the underside is solid with caves or, with the terrain's **Solid
   Underside** off, a sponge of 3D noise. Where a footing shows over the dirt it wears the
