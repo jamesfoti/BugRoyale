@@ -53,6 +53,25 @@ func test_the_subfloor_leaves_the_rotted_gap_by_the_back_wall_and_covers_the_res
 	assert_almost_eq(area, extents.x * extents.z - gap.get_area(), 0.01, "the rest is floor")
 
 
+func test_a_tree_by_the_house_moves_off_until_its_canopy_clears_the_eaves() -> void:
+	var garden := GardenBuilder.new()
+	autofree(garden)
+	garden._s = 80.0
+	garden.region = Rect2(-96.0, -256.0, 512.0, 512.0)
+	var reach: float = (GardenBuilder.CANOPY_SPREAD + GardenBuilder.CANOPY_RADIUS_MAX) * garden._s
+	var house: HouseBuilder = autofree(HouseBuilder.new())
+	# The house stands past the yard's low x edge; its eaves reach back over the yard.
+	var eaves: float = garden.region.position.x + house.roof_overhang * garden._s
+	var spot := Vector3(0.0, 0.0, -440.0)
+	assert_eq(garden._clear_of_house(spot), spot, "no house beside the yard: where it was")
+	garden.house_wall = 2
+	var moved: Vector3 = garden._clear_of_house(spot)
+	assert_gt(moved.x - reach, eaves, "the widest canopy stops short of the eaves")
+	assert_eq(moved.z, spot.z, "moved only away from the house")
+	var far := Vector3(600.0, 0.0, 280.0)
+	assert_eq(garden._clear_of_house(far), far, "a tree well clear stays")
+
+
 func test_the_zones_carry_every_part_of_their_look() -> void:
 	for look: Dictionary in [CrawlspaceBuilder.ZONE_LOOK, HouseBuilder.ZONE_LOOK]:
 		for key: String in LOOK_KEYS:

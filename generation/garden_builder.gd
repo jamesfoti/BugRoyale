@@ -44,6 +44,12 @@ const GROUND_PROBE: float = 0.5
 const PLANT_CLEAR_MARGIN: float = 1.0
 ## How far inside the edge of the dirt the chain-link stands, in real metres.
 const FENCE_INSET: float = 0.5
+## A backyard tree's canopy balls: how far from the top of the trunk each sits at most
+## (sideways), and their largest radius, in real metres. Together, how far a tree reaches.
+const CANOPY_SPREAD: float = 1.6
+const CANOPY_RADIUS_MAX: float = 3.0
+## How far a tree's canopy stays from the house's wall line, in real metres: past the eaves.
+const HOUSE_CLEARANCE: float = 0.5
 ## The lip turned in around the top of a bed, and how far the soil sits below the rim.
 const RIM_LIP: float = 0.03
 const SOIL_DROP: float = 0.06
@@ -1392,8 +1398,15 @@ func _build_trees() -> void:
 		Vector2(-1.5, -9.0),
 	]
 	for spot: Vector2 in spots:
-		var at := Vector3(_center.x + spot.x * _s, 0.0, _center.z + spot.y * _s)
+		var spot_at := Vector3(_center.x + spot.x * _s, 0.0, _center.z + spot.y * _s)
+		var at: Vector3 = _clear_of_house(spot_at)
 		at.y = _dirt_height(_center) - 0.3 * _s
+		# A tree moved off the house's side must not land inside the fence.
+		if at.x != spot_at.x or at.z != spot_at.z:
+			var fence: AABB = _fence_box()
+			var yard := Rect2(fence.position.x, fence.position.z, fence.size.x, fence.size.z)
+			if yard.has_point(Vector2(at.x, at.z)):
+				continue
 		if _in_water(Vector3(at.x, _dirt_height(at), at.z)):
 			continue
 		var trunk_height: float = _rng.randf_range(4.0, 6.0) * _s
@@ -1409,12 +1422,12 @@ func _build_trees() -> void:
 		)
 		var canopy_center: Vector3 = at + Vector3(0.0, trunk_height, 0.0)
 		for index: int in 5:
-			var radius: float = _rng.randf_range(1.8, 3.0) * _s
+			var radius: float = _rng.randf_range(1.8, CANOPY_RADIUS_MAX) * _s
 			var offset := (
 				Vector3(
-					_rng.randf_range(-1.6, 1.6),
+					_rng.randf_range(-CANOPY_SPREAD, CANOPY_SPREAD),
 					_rng.randf_range(-0.4, 1.6),
-					_rng.randf_range(-1.6, 1.6)
+					_rng.randf_range(-CANOPY_SPREAD, CANOPY_SPREAD)
 				)
 				* _s
 			)
@@ -1431,6 +1444,24 @@ func _build_trees() -> void:
 			)
 			ball.position = canopy_center + offset
 			trees.add_child(ball)
+
+
+## A tree's trunk at a spot, moved out from the house's side (with the house beside the yard)
+## until its widest canopy stays clear of the house's wall line and the eaves over it.
+func _clear_of_house(at: Vector3) -> Vector3:
+	if house_wall < 0 or not region.has_area():
+		return at
+	var reach: float = (CANOPY_SPREAD + CANOPY_RADIUS_MAX + HOUSE_CLEARANCE) * _s
+	match house_wall:
+		0:
+			at.z = maxf(at.z, region.position.y + reach)
+		1:
+			at.z = minf(at.z, region.end.y - reach)
+		2:
+			at.x = maxf(at.x, region.position.x + reach)
+		3:
+			at.x = minf(at.x, region.end.x - reach)
+	return at
 
 
 # --- Helpers ----------------------------------------------------------------------------------
