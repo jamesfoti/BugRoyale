@@ -49,3 +49,26 @@ func test_rain_water_runs_downhill_to_where_it_settles() -> void:
 	var slope := func(point: Vector2) -> float: return point.x * 0.2
 	var run: Vector2 = Weather.downhill_from(slope, Vector2.ZERO, 2.0, 10)
 	assert_almost_eq(run.x, -20.0, 0.01, "down a slope as far as it is let")
+
+
+func test_the_wind_changes_smoothly_is_mostly_light_and_blows_hard_in_a_storm() -> void:
+	assert_eq(
+		Weather.wind_at(42, 1234.5), Weather.wind_at(42, 1234.5), "the same for the same moment"
+	)
+	var last: Vector3 = Weather.wind_at(9, 0.0)
+	var windy: int = 0
+	var seconds: int = 20000
+	for second: int in range(1, seconds):
+		var wind: Vector3 = Weather.wind_at(9, second)
+		assert_eq(wind.y, 0.0)
+		assert_between(wind.length(), 0.0, 1.0001)
+		assert_lt(wind.distance_to(last), 0.2, "no sudden change at %d s" % second)
+		last = wind
+		if wind.length() >= Weather.WINDY:
+			windy += 1
+		var weather: Dictionary = Weather.forecast_at(9, second)
+		if bool(weather["storm"]):
+			assert_gte(
+				wind.length(), float(weather["rain"]) * Weather.STORM_WIND - 0.0001, "storm wind"
+			)
+	assert_between(float(windy) / seconds, 0.05, 0.45, "windy now and then, not mostly")

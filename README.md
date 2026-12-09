@@ -288,8 +288,8 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_damageable.gd` | Health rules: team immunity, the no-team case, dying once, kill credit, the host-only authority gate, revive |
 | `test_horde_director.gd` | The noise meter: what fills it, how it fades, bot shots at a fraction, hordes on a full meter, after a lull and during a finale, growth up to the cap |
 | `test_material_stock.gd` | The pickaxe stock: a carve pays out by material, a build spends it (the map's ground is dirt), never negative, and a build needs half its voxels in hand |
-| `test_fire.gd` | Fire in the vegetation: the fuel grid finds what is in reach and forgets what is spent, a fire runs through plants standing close and stops at a gap, nothing catches in the rain and the rain puts a fire out, and what burnt comes back from a save |
-| `test_weather.gd` | The weather: a world's forecast is the same for the same seed and moment and starts dry, showers build and fade inside their spells with about half the spells wet and some showers storms, and rain water runs downhill to the bottom of a hollow |
+| `test_fire.gd` | Fire in the vegetation: the fuel grid finds what is in reach and forgets what is spent, a fire walks through plants standing close, takes its time and does not jump a gap, the wind drives a fire downwind, nothing catches in the rain and the rain puts a fire out but not under a roof, and what burnt comes back from a save |
+| `test_weather.gd` | The weather: a world's forecast is the same for the same seed and moment and starts dry, showers build and fade inside their spells with about half the spells wet and some showers storms, rain water runs downhill to the bottom of a hollow, and the wind changes smoothly, is windy now and then and blows hard in a storm |
 | `test_day_cycle.gd` | The day cycle's clock: daylight by the hour, twilight, dusk and dawn crossings, the time to the next change, where the sun stands |
 | `test_world_save.gd` | Worlds on disk: a save round-trips with its voxel keys, seed and summary; delete removes it; nothing is written while saving is off |
 | `test_queen_ant.gd` | The queen in her egg: a crowned egg with her body hidden, set down for good it hatches once after its time on the spot it was put, a dropped egg lies where it was put, and the queen mends only under earth |
@@ -708,7 +708,10 @@ there, so puddles gather in the dips, the hollows fill and the lakes rise; a dro
 falls in, and the water runs on down the tunnel. A pour on ground that has never held water asks
 for its liquid cells and waits a few seconds for them. Once the rain stops the pools dry over
 about seven minutes. The terrain does not keep its liquids, so the pools go into the world's save
-and are poured back when it loads. The status line says Rain or Storm.
+and are poured back when it loads. The wind comes from the seed and clock too: its way drifts
+round over minutes, its strength rises and falls (calm more often than not) with gusts on top,
+and a shower brings wind with it, a storm a near gale. The rain streaks lean with it, and it
+drives fire in the open. The status line says Rain, Storm or Windy.
 
 **Fire.** Vegetation burns (`FireSystem`, in every match). What can burn is filed by its owner
 on a grid (`FuelGrid`): the garden's plants and lawn grass, the terrarium's moss, ferns, nerve
@@ -716,12 +719,17 @@ plants and tree leaves (not its mushrooms, rocks or logs), and Burrow's crops. T
 light the fuel in their reach now and then: a lit torch held into a plant, a burning gas jet or
 gas pool, and an explosive shot (grenade or rocket) sets alight what stands round its crater,
 out to twice its blast. A plant that catches is charred at once (black, burnt down to a stub)
-and burns for 4 to 7 seconds under a flame its own size, setting alight now and then the plants
-within its reach, so a fire runs through a lawn or a bed and dies where the plants stand too far
-apart; a crop that burns is destroyed and leaves its seeds. Bugs in a flame burn (8 a second).
-While it rains nothing catches and what burns goes out within a second or two, and a plant
-standing in water does not burn. The flames run on every machine, the burns are the host's, and
-Burrow saves what burnt.
+and burns for 5 to 8 seconds under a flame its own size. After a second and a half burning up,
+it now and then sets alight the plants whose flames nearly touch its own (within two and a half
+times the smaller flame's radius of its edge), so a fire walks through a lawn or a bed and dies
+where the plants stand apart; a crop that burns is destroyed and leaves its seeds. In the open
+the wind drives it: up to three times as far and faster downwind, hardly at all upwind, and in a
+strong wind embers carry it three to eight plant-sizes downwind. On the backyard six fires in
+still air burn about 30 plants in 25 seconds; in a gale about 110 over 45. Bugs in a flame burn
+(8 a second). While it rains nothing in the open catches and what burns there goes out within a
+second or two; under the house's roof or underground a fire burns on. A plant standing in water
+does not burn. The flames run on every machine, the burns are the host's, and Burrow saves what
+burnt.
 
 ### Loading a map
 

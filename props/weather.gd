@@ -4,7 +4,9 @@ extends Node
 ## and the clock alone (forecast_at): time is cut into SPELL_SECONDS spells, and each spell,
 ## by its own draw, is dry or brings one shower that builds, peaks and dies away inside it;
 ## some of the showers are storms, with lightning. Every machine works out the same weather
-## from the same clock, so nothing about it is sent.
+## from the same clock, so nothing about it is sent. The wind comes the same way (wind_at): it
+## drifts round and rises and falls, gusts, and blows hard in a storm; it leans the rain and
+## drives fire (FireSystem) in the open.
 ##
 ## What it looks like: cloud greys the sky and dims the sun and the light (the DayCycle's
 ## overcast), rain streaks fall round the camera and stop on whatever they hit, the air
@@ -67,6 +69,19 @@ const POOL_REACH: float = 6.0
 const POOL_DRY_LEAST: float = 0.01
 ## A drop that hits ground this far under the surface's shape fell into a dug hole.
 const HOLE_DEPTH: float = 2.0
+## The wind (wind_at), 0 (still) to 1 (a gale), across the ground: its way drifts round over
+## WIND_TURN_SECONDS, its strength rises and falls over WIND_SPELL_SECONDS (calm more often
+## than not), and gusts of up to GUST come and go over GUST_SECONDS. A shower brings wind of
+## at least RAIN_WIND times its rain, a storm STORM_WIND times. From WINDY on the status line
+## says so. The rain streaks lean WIND_SLANT of the way over in a gale.
+const WIND_TURN_SECONDS: float = 300.0
+const WIND_SPELL_SECONDS: float = 90.0
+const GUST_SECONDS: float = 5.0
+const GUST: float = 0.25
+const RAIN_WIND: float = 0.5
+const STORM_WIND: float = 0.95
+const WINDY: float = 0.55
+const WIND_SLANT: float = 0.4
 ## The most add_liquid places in one call.
 const POUR_MAX: float = 5.0
 ## Ground that has never held liquid has no cells for it until they are asked for (the first
@@ -81,6 +96,9 @@ var elapsed: float = 0.0
 ## Rain to show and pour whatever the forecast (0 to 1), or -1 to follow the forecast. For
 ## probes and tests.
 var forced: float = -1.0
+## Wind to blow whatever the forecast (across the ground, 0 to 1 long), or INF to follow it.
+## For probes and tests.
+var forced_wind: Vector3 = Vector3.INF
 ## Real metres to world metres for the streaks (the map's structure scale).
 var structure_scale: float = 80.0
 ## Whether this machine pours and dries the water (the host).
@@ -92,6 +110,8 @@ var _rain: float = 0.0
 var _cloud: float = 0.0
 var _storm: bool = false
 var _raining: bool = false
+var _wind: Vector3 = Vector3.ZERO
+var _streak_process: ParticleProcessMaterial
 ## How much of the rain the camera sees (0 under a roof or underground), eased.
 var _exposure: float = 1.0
 var _exposure_target: float = 1.0
@@ -150,6 +170,47 @@ static func forecast_at(seed_value: int, seconds: float) -> Dictionary:
 	return {"rain": peak * maxf(strength, 0.0), "storm": storm and strength > 0.0}
 
 
+## The wind at a moment of a world, across the ground (y 0): its length is its strength, 0
+## (still) to 1 (a gale). From the seed and the clock alone, and it changes smoothly.
+static func wind_at(seed_value: int, seconds: float) -> Vector3:
+	var turn: float = _smooth_draw(seed_value, 1, seconds / WIND_TURN_SECONDS) * TAU * 1.5
+	var strength: float = pow(_smooth_draw(seed_value, 2, seconds / WIND_SPELL_SECONDS), 1.6)
+	var gust: float = _smooth_draw(seed_value, 3, seconds / GUST_SECONDS) * 2.0 - 1.0
+	strength += GUST * maxf(gust, 0.0) * (0.4 + strength)
+	var weather: Dictionary = forecast_at(seed_value, seconds)
+	var rain: float = float(weather["rain"])
+	strength = maxf(strength, rain * (STORM_WIND if bool(weather["storm"]) else RAIN_WIND))
+	return Vector3(cos(turn), 0.0, sin(turn)) * clampf(strength, 0.0, 1.0)
+
+
+## A value from 0 to 1 that wanders smoothly along `along`: a draw at each whole number (from
+## the seed and a channel), eased between.
+static func _smooth_draw(seed_value: int, channel: int, along: float) -> float:
+	var step: int = floori(along)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed_value, channel, step])
+	var from: float = rng.randf()
+	rng.seed = hash([seed_value, channel, step + 1])
+	var to: float = rng.randf()
+	return lerpf(from, to, smoothstep(0.0, 1.0, along - step))
+
+
+## The wind now, across the ground; its length is its strength (0 to 1).
+func get_wind() -> Vector3:
+	return _wind
+
+
+## Whether a point is out of the rain and the wind: off the map's open area (in the house,
+## under it), or down in the ground.
+func is_sheltered(at: Vector3) -> bool:
+	if not _in_the_open(at):
+		return true
+	var terrain: ChunkedTerrainWorld = _map.editable_terrain() if _map != null else null
+	if terrain == null or not terrain.has_method("get_surface_height_at"):
+		return false
+	return at.y < float(terrain.call("get_surface_height_at", at)) - Atmosphere.UNDER_DEPTH
+
+
 ## How heavy the rain is now (0 to 1).
 func get_rain() -> float:
 	return _rain
@@ -168,10 +229,10 @@ func is_storm() -> bool:
 	return _raining and _storm
 
 
-## "Rain", "Storm" or "" for the status line.
+## "Rain", "Storm", "Windy" or "" for the status line.
 func label() -> String:
 	if not _raining:
-		return ""
+		return "Windy" if _wind.length() >= WINDY else ""
 	return "Storm" if _storm else "Rain"
 
 
@@ -179,6 +240,7 @@ func _process(delta: float) -> void:
 	var now: Dictionary = forecast_at(world_seed, elapsed)
 	_rain = float(now["rain"]) if forced < 0.0 else forced
 	_storm = bool(now["storm"]) if forced < 0.0 else forced >= 0.75
+	_wind = wind_at(world_seed, elapsed) if forced_wind == Vector3.INF else forced_wind
 	var ahead: float = float(forecast_at(world_seed, elapsed + CLOUD_LEAD)["rain"])
 	var behind: float = float(forecast_at(world_seed, elapsed - CLOUD_LEAD)["rain"])
 	var cloud_target: float = clampf(maxf(_rain, maxf(ahead, behind)) * 1.25, 0.0, 1.0)
@@ -225,6 +287,9 @@ func _build_streaks() -> void:
 	process.gravity = Vector3.ZERO
 	process.color = Color(0.7, 0.75, 0.84, 0.45)
 	process.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
+	# The streaks point the way they fall, so they lean with the wind.
+	process.particle_flag_align_y = true
+	_streak_process = process
 	_streaks.process_material = process
 	_streaks.collision_base_size = STREAK_SIZE.y * structure_scale * 0.5
 	var streak := BoxMesh.new()
@@ -275,6 +340,8 @@ func _show(delta: float) -> void:
 		_streak_field.global_position = camera.global_position + Vector3.UP * STREAK_HEIGHT * 0.5
 	_streaks.amount_ratio = clampf(_rain * _exposure, 0.0, 1.0)
 	_streaks.emitting = _streaks.amount_ratio > 0.0
+	if _streaks.emitting:
+		_streak_process.direction = (Vector3.DOWN + _wind * WIND_SLANT).normalized()
 	if _raining and _storm:
 		_next_strike -= delta
 		if _next_strike <= 0.0:
