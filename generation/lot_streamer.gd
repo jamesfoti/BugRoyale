@@ -1,7 +1,7 @@
 class_name LotStreamer
 extends Node
-## Streams what stands on the street (each lot's crawlspace, house and garden, and the street's
-## furniture) the way the terrain streams its ground, round the players. Each part is built once
+## Streams what stands on the map (the lot's crawlspace, house and garden; HouseBuilder hands
+## them over) the way the terrain streams its ground, round the players. Each part is built once
 ## while the world loads (a garden takes most of a second to build, far too long while playing)
 ## and is then switched on and off by distance:
 ##

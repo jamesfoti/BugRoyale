@@ -25,25 +25,6 @@ Play
   venom, the cockroach scuttles off when hurt and mends if left alone, the butterfly never
   attacks but mends the bugs under it, and the moth goes for whoever carries a lit torch
   while its wing dust chokes everything near it.
-- **A street of houses (`NeighborhoodPlanner`).** Burrow's world is now a street of three or four
-  lots side by side, planned from the seed before the rest of the map is ready: across the
-  map a verge, a sidewalk, the road, a sidewalk, then the lots, each with its own house plan,
-  crawlspace and garden. The houses' fronts stand in a line a front yard back from the
-  sidewalk, a front door with steps facing the street; every lot runs back to the same line, a
-  fenced backyard behind its house (the fence joins the house's sides, with a gate, and is only
-  as tall as a fence), and grass and trees all over it. The street is graded: levelled to the
-  ground's middle height there (the terrain's `level_areas`), the road a 15 cm curb lower with a
-  sharp step, and paved with tinted slabs of the terrain itself, diggable like the rest:
-  asphalt, concrete curbs, sidewalks, and a front walk from each house's steps to the sidewalk.
-  Street furniture is placed by rules (`StreetFurniture`): fire hydrants at the curb on both
-  sidewalks every 24 to 40 m, streetlights at the curb, sides taking turns, every 26 to 34 m
-  and lit from dusk to dawn, a mailbox at the curb by each front walk and a wheelie bin at the
-  walk's yard end, one to three benches on the verge facing the street, and trees along it;
-  nothing stands on a walk or crowds another piece, and every piece can be climbed.
-  One lot, picked from the seed, is home:
-  its house has the terrarium, its garden is where a game starts. The map's edge is walled to
-  the sky; the ground streams (`stream_surface`), so the street costs no more to hold than one
-  lot. Below, the lot as it was built before the street.
 - **The Backyard, Burrow's one world.** The garden, the crawlspace and the terrarium put
   together around one house, on one terrain (`scenes/backyard.tscn`). The house is planned
   from the world's seed (`HousePlan`): a one-storey ranch house of one to three bedrooms and
@@ -341,7 +322,6 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_terrain_liquids.gd` | The liquids on chunks seeded by hand: liquid falls to the floor and spreads level without losing volume, a wall holds a pool until a door is dug in it and the sides even out, a cell filled in pushes its liquid up, `liquid_at` gives the depth and the liquid, liquid waits at a chunk not built yet and runs in once it is, a dry chunk far from liquid is not kept, and the mesh is coloured by liquid |
 | `test_crops.gd` | Seeds and plants in Burrow: every kind has its numbers, a seed and both looks; a plant grows over its days and its stalk with it; plants keep their spacing; wild seeds suit the land; grown clover hides a bug from the hornets while it is in it; a grown cactus pricks an enemy and spares the colony |
 | `test_backyard.gd` | The backyard: Burrow plays it and the match modes the separate maps (full size and small); the ceiling over a point is the lowest covering it; the subfloor leaves the rotted gap by the back wall and covers the rest; the gap comes up between the vents nearest the spot the house asks for, within the living room's stretch of wall; the lighting zones carry every part of their look |
-| `test_neighborhood.gd` | The street of lots: three or four lots side by side, inside the map and never overlapping; each house inside its lot with its front on one line, its steps inside the lot and its backyard behind it; the verge, sidewalks and road across the map in order, clear of the lots; one home; the same seed, the same street; and level areas grade the ground flat inside, a sharp step with no blend, untouched beyond; the street furniture keeps off the front walks, gives each house a mailbox and a bin, keeps its gaps and has lights, hydrants, benches and trees |
 | `test_house_plan.gd` | The house's floor plan: every mix from 1 bed and 1 bath to 3 and 3 comes up, never more bathrooms than bedrooms; the rooms fill the house without overlapping; every bedroom and bathroom has one doorway onto the hall and a window; the openings fit their walls with one door out from the living room; the furniture stands in its rooms clear of doorways, the table, the floor gap and one another, with a bed in every bedroom and a toilet in every bathroom |
 | `test_surface_streaming.gd` | Surface streaming: play's ground stands round the player while the far end of the map is not built; the haze stops at the built edge; walking to the far end builds it there, with a hole dug there before it was ever built; the ground left behind is freed; and only ground near a body has collision, gained and lost as the player walks |
 | `test_lakes.gd` | The lakes: a bowl in a wet climate holds one lake just under its rim, half full at half the amount, none in a dry climate or at nothing, a chunk's seed fills the open cells under the lake's level and leaves those over it dry, no column down a pit's cliff stands dry under the water beside it, and caves made to open everywhere keep out of the top metres under the lake |

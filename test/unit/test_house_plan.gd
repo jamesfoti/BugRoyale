@@ -91,7 +91,7 @@ func test_every_bedroom_and_bathroom_opens_onto_the_hall_and_has_a_window() -> v
 				assert_gte(windows, 1, "a window")
 
 
-func test_the_openings_fit_their_walls_and_there_is_a_front_door_and_a_garden_door() -> void:
+func test_the_openings_fit_their_walls_and_there_is_one_door_out() -> void:
 	for plan: HousePlan in _plans():
 		var doors: int = 0
 		var living: Rect2 = plan.living_rect()
@@ -111,15 +111,9 @@ func test_the_openings_fit_their_walls_and_there_is_a_front_door_and_a_garden_do
 				assert_gt(apart, half + float(second["width"]) * 0.5, "openings overlap")
 			if opening["door"]:
 				doors += 1
-				assert_true(wall == 2 or wall == 3, "onto the street or the garden")
+				assert_eq(wall, 3, "onto the garden")
 				assert_between(along, living.position.y, living.end.y, "from the living room")
-				if wall == 2:
-					var clear: float = half + 0.1
-					assert_true(
-						along + clear <= plan.table.position.y or along - clear >= plan.table.end.y,
-						"the table keeps clear of the front door"
-					)
-		assert_eq(doors, 2)
+		assert_eq(doors, 1)
 
 
 func test_the_furniture_stands_in_its_rooms_clear_of_doorways_and_of_one_another() -> void:
