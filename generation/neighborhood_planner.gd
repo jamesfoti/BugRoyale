@@ -56,8 +56,8 @@ const PAVE_DEPTH: float = 0.05
 const CURB_WIDTH: float = 0.15
 const WALK_WIDTH: float = 1.0
 const ASPHALT := Color(0.09, 0.09, 0.1, 0.0)
-const CONCRETE := Color(0.5, 0.49, 0.46, 0.0)
-const CURB_COLOR := Color(0.56, 0.55, 0.52, 0.0)
+const CONCRETE := Color(0.4, 0.39, 0.37, 0.0)
+const CURB_COLOR := Color(0.46, 0.45, 0.43, 0.0)
 
 @export var terrain_path: NodePath = ^"../TerrainWorld"
 @export var lots_path: NodePath = ^"../Lots"
@@ -185,14 +185,22 @@ func _ready() -> void:
 		ground.set_shader_parameter("bare_rect_count", bare.size())
 		terrain.terrain_material = ground
 	_wall_the_edge(terrain)
+	var furniture := StreetFurniture.new()
+	furniture.name = "StreetFurniture"
+	furniture.layout = layout
+	furniture.level = layout["level"]
+	furniture.paved = PAVE_ABOVE * STRUCTURE_SCALE
+	furniture.seed_value = seed_value + 3
+	add_child(furniture)
+	var furnished: String = furniture.build()
 	var plans: Array[String] = []
 	for lot: Dictionary in lots:
 		var plan: HousePlan = lot["plan"]
 		plans.append("%d/%d%s" % [plan.bedrooms, plan.bathrooms, " (home)" if lot["home"] else ""])
 	print(
 		(
-			"[Neighborhood] %d lots along the street (%s), %d x %d chunks"
-			% [lots.size(), ", ".join(plans), chunks.x, chunks.y]
+			"[Neighborhood] %d lots along the street (%s), %d x %d chunks; %s"
+			% [lots.size(), ", ".join(plans), chunks.x, chunks.y, furnished]
 		)
 	)
 
@@ -295,6 +303,8 @@ func _grade_street(terrain: OpenTerrain) -> Array[Rect2]:
 			highest = maxf(highest, ground)
 		solids.append(_slab(walk, lowest - depth, highest + above, CONCRETE, false))
 	terrain.solids = terrain.solids + solids
+	layout["level"] = level
+	layout["walks"] = walks
 	return walks
 
 
