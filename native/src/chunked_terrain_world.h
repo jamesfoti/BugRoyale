@@ -60,7 +60,19 @@ public:
 	// reach ground is kept before it is freed, and how long a spawn's ask holds ground.
 	static constexpr double SURFACE_BODY = 32.0;
 	static constexpr double SURFACE_KEEP = 96.0;
+	// Round other bodies ground is kept only this far past their reach (a wandering body with
+	// the player's margin left a trail of kept ground behind it).
+	static constexpr double SURFACE_BODY_KEEP = 32.0;
 	static constexpr int FOCUS_MSEC = 20000;
+	// Surface streaming gives the surface band collision only near the bodies (collision is
+	// most of a standing chunk's memory, and the main thread's cost to place it): within
+	// COLLISION_VIEW of the local player (its shots, the rain round it), COLLISION_BODY of
+	// other bodies and round the spots asked for, kept COLLISION_KEEP further. A chunk coming
+	// into reach gets it on the brush's lane, at most COLLISION_ADDS_PER_LOOK a look.
+	static constexpr double COLLISION_VIEW = 200.0;
+	static constexpr double COLLISION_BODY = 32.0;
+	static constexpr double COLLISION_KEEP = 32.0;
+	static constexpr int COLLISION_ADDS_PER_LOOK = 48;
 
 	// Tasks of the map's build on the pool at once (set from the processor count).
 	static int world_build_in_flight();
@@ -352,6 +364,10 @@ protected:
 	// wanted), and whether any keeps it.
 	std::vector<double> column_want;
 	std::vector<uint8_t> column_keep;
+	// Per column, whether its band wants collision (2), may keep it (1) or drops it (0); and
+	// the chunks that have collision.
+	std::vector<uint8_t> column_collide;
+	CoordSet collided;
 	Vector3i stream_grid;
 	CoordSet stream_loaded;
 	CoordSet stream_inflight;
@@ -396,8 +412,13 @@ protected:
 	int streamed_below(const Vector2i &column) const;
 	void look_for_streamed_chunks();
 	void want_round(const Vector3 &point, double reach, double surface_reach, CoordMap<double> &wanted,
-			CoordSet &keep);
+			CoordSet &keep, double surface_keep = SURFACE_KEEP);
 	bool stream_kept(const Vector3i &chunk_coordinate) const;
+	void mark_collision(const Vector3 &point, double reach);
+	bool collision_wanted(const Vector3i &chunk_coordinate) const;
+	bool chunk_lacks_collision(const Vector3i &chunk_coordinate) const;
+	void note_collision(const Vector3i &chunk_coordinate);
+	void update_collision_reach();
 	bool surface_streaming() const;
 	void note_band(const Vector3i &chunk_coordinate, int change);
 	double surface_built_reach(const Vector3 &world_position) const;

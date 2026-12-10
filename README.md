@@ -323,7 +323,7 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_crops.gd` | Seeds and plants in Burrow: every kind has its numbers, a seed and both looks; a plant grows over its days and its stalk with it; plants keep their spacing; wild seeds suit the land; grown clover hides a bug from the hornets while it is in it; a grown cactus pricks an enemy and spares the colony |
 | `test_backyard.gd` | The backyard: Burrow plays it and the match modes the separate maps (full size and small); the ceiling over a point is the lowest covering it; the subfloor leaves the rotted gap by the back wall and covers the rest; the gap comes up between the vents nearest the spot the house asks for, within the living room's stretch of wall; the lighting zones carry every part of their look |
 | `test_house_plan.gd` | The house's floor plan: every mix from 1 bed and 1 bath to 3 and 3 comes up, never more bathrooms than bedrooms; the rooms fill the house without overlapping; every bedroom and bathroom has one doorway onto the hall and a window; the openings fit their walls with one door out from the living room; the furniture stands in its rooms clear of doorways, the table, the floor gap and one another, with a bed in every bedroom and a toilet in every bathroom |
-| `test_surface_streaming.gd` | Surface streaming: play's ground stands round the player while the far end of the map is not built; the haze stops at the built edge; walking to the far end builds it there, with a hole dug there before it was ever built; and the ground left behind is freed |
+| `test_surface_streaming.gd` | Surface streaming: play's ground stands round the player while the far end of the map is not built; the haze stops at the built edge; walking to the far end builds it there, with a hole dug there before it was ever built; the ground left behind is freed; and only ground near a body has collision, gained and lost as the player walks |
 | `test_lakes.gd` | The lakes: a bowl in a wet climate holds one lake just under its rim, half full at half the amount, none in a dry climate or at nothing, a chunk's seed fills the open cells under the lake's level and leaves those over it dry, no column down a pit's cliff stands dry under the water beside it, and caves made to open everywhere keep out of the top metres under the lake |
 | `test_liquid_gameplay.gd` | The liquids in play on a small wet map: a `LiquidSource` pours its volume into the lake, `LiquidHazards` hurts in sewage and not in water, a head under the lake runs out of breath, and `MapInfo` counts a point under it as under water |
 | `test_natural_terrain.gd` | The ground's natural shapes: a wet sloping valley drains into one river down its floor, cut into the ground and filled part way, none dry or at nothing; a seed rolls the same landform each time and every one turns up over the seeds, a basin sinks its middle by its depth and leaves the ground beyond it; erosion changes the surface and keeps it in range; caves keep to districts with solid rock between, the rock layers tilt, canyons add air under the tunnels, rooms open only beside a passage, shafts wander, and the underground is mostly rock |
@@ -799,8 +799,17 @@ or built comes back with the ground, since the edits are kept apart from the chu
 water that was disturbed (rain, a dig, a flow) is kept by the liquids when its chunk goes.
 The band is wanted and kept by whole columns, so a look costs a pass over the columns, not
 an entry for each of tens of thousands of chunks; the haze's reach is the nearest column with
-band chunks missing. A map of any size costs the same to load and to hold; flying faster
-than the ground builds (debug fly at 140 m/s) shows it filling in.
+band chunks missing. Only ground near a body has collision, which was four fifths of a
+standing chunk's memory: within 200 m of the local player (its shots, the rain round it),
+32 m of other bodies and round the spots a spawn asked for, dropped 32 m beyond; a chunk
+coming into reach gets it on the brush's lane, and ground without it does not count as ready
+to stand on (`is_ground_ready_around`, `ground_missing_under`). Other bodies keep their
+ground 32 m past their reach, the player 96 m. Measured on a 2 km square map with the
+backyard's settings, windowed: one player's full view stands about 37,500 chunks in 0.8 GB
+(2.8 GB with collision on all of it), 60 FPS; 50 bodies scattered over the whole map add
+about 12 MB each (their ground's collision and the underground round them), and play waits
+7.4 s instead of 3.8 for every body's ground. A map of any size costs the same to load and to
+hold; flying faster than the ground builds (debug fly at 140 m/s) shows it filling in.
 The terrarium's ground builds the same way: its room spawns the terrain a frame after
 the scene goes in and starts the build (`begin_build`), the loading screen takes the
 terrain in when it appears (`MapInfo.terrain_worlds`), the room forwards the build's

@@ -21,7 +21,21 @@ void TerrainChunk::apply_build_result(const Ref<ChunkBuildResult> &result, bool 
 	apply_water(result->water_mesh_result);
 	if (rebuild_collision && wants_collision()) {
 		create_trimesh_collision(result->collision_faces);
+	} else if (!wants_collision()) {
+		clear_collision();
 	}
+}
+
+void TerrainChunk::clear_collision() {
+	TypedArray<Node> children = get_children();
+	for (int i = 0; i < children.size(); i++) {
+		StaticBody3D *body = Object::cast_to<StaticBody3D>(children[i]);
+		if (body != nullptr) {
+			remove_child(body);
+			body->queue_free();
+		}
+	}
+	collided = false;
 }
 
 void TerrainChunk::apply_water(const Ref<TerrainMeshResult> &water_mesh_result) {
@@ -73,12 +87,15 @@ void TerrainChunk::create_trimesh_collision(const PackedVector3Array &faces) {
 	}
 	static_body->add_child(collision_shape);
 	add_child(static_body);
+	collided = true;
 }
 
 void TerrainChunk::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("rebuild", "settings"), &TerrainChunk::rebuild);
 	ClassDB::bind_method(D_METHOD("apply_build_result", "result", "rebuild_collision"), &TerrainChunk::apply_build_result);
 	ClassDB::bind_method(D_METHOD("update_collision"), &TerrainChunk::update_collision);
+	ClassDB::bind_method(D_METHOD("is_collided"), &TerrainChunk::is_collided);
+	ClassDB::bind_method(D_METHOD("clear_collision"), &TerrainChunk::clear_collision);
 	ClassDB::bind_method(D_METHOD("set_chunk_coordinate", "value"), &TerrainChunk::set_chunk_coordinate);
 	ClassDB::bind_method(D_METHOD("get_chunk_coordinate"), &TerrainChunk::get_chunk_coordinate);
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3I, "chunk_coordinate"), "set_chunk_coordinate", "get_chunk_coordinate");

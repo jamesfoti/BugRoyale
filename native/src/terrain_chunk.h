@@ -21,11 +21,18 @@ public:
 	// editor walks on the ground, and every editor collision shape is drawn twice over).
 	void apply_build_result(const Ref<ChunkBuildResult> &result, bool rebuild_collision);
 	void update_collision();
+	// Whether the chunk has its collision now, and whether it has ground to collide with but no
+	// collision for it (a streamed map leaves far ground without: ChunkedTerrainWorld).
+	bool is_collided() const { return collided; }
+	bool lacks_collision() const { return !collided && wants_collision(); }
+	void clear_collision();
 
 	void set_chunk_coordinate(const Vector3i &v) { chunk_coordinate = v; }
 	Vector3i get_chunk_coordinate() const { return chunk_coordinate; }
 
 private:
+	bool collided = false;
+
 	void apply_water(const Ref<TerrainMeshResult> &water_mesh_result);
 	bool wants_collision() const;
 	void create_trimesh_collision(const PackedVector3Array &faces);

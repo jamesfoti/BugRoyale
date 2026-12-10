@@ -270,7 +270,7 @@ void ChunkedTerrainWorld::add_surface_band(const Vector2i &column, CoordSet &out
 bool ChunkedTerrainWorld::ground_complete(const CoordSet &set) const {
 	for (const Vector3i &chunk_coordinate : set) {
 		if (!_stands(chunk_coordinate) || pending_rebuilds.count(chunk_coordinate) ||
-				inflight_chunk_coordinates.count(chunk_coordinate)) {
+				inflight_chunk_coordinates.count(chunk_coordinate) || chunk_lacks_collision(chunk_coordinate)) {
 			return false;
 		}
 	}
@@ -741,6 +741,7 @@ void ChunkedTerrainWorld::look_for_streamed_chunks() {
 	if (surface) {
 		column_want.assign(stream_grid.x * stream_grid.z, tmath::INF_D);
 		column_keep.assign(stream_grid.x * stream_grid.z, 0);
+		column_collide.assign(stream_grid.x * stream_grid.z, 0);
 	}
 	if (surface && !world_building) {
 		// A spawn's ask holds its ground a while, till the body that asked stands there.
@@ -761,17 +762,21 @@ void ChunkedTerrainWorld::look_for_streamed_chunks() {
 		bool local = is_local_body(body);
 		double reach = local ? STREAM_VIEW : STREAM_BODY;
 		double surface_reach = surface ? (local ? surface_view : SURFACE_BODY) : 0.0;
-		want_round(body->get_global_position(), reach, surface_reach, wanted, keep);
+		want_round(body->get_global_position(), reach, surface_reach, wanted, keep,
+				local ? SURFACE_KEEP : SURFACE_BODY_KEEP);
+		mark_collision(body->get_global_position(), local ? COLLISION_VIEW : COLLISION_BODY);
 	}
 	for (const Vector4 &focus : build_focus) {
 		double radius = tmath::maxd(focus.w, 0.0);
 		want_round(Vector3(focus.x, focus.y, focus.z), radius + STREAM_BODY, surface ? radius + SURFACE_BODY : 0.0,
 				wanted, keep);
+		mark_collision(Vector3(focus.x, focus.y, focus.z), radius + SURFACE_BODY);
 	}
 	if (surface) {
 		for (const Vector4 &focus : primary_focus) {
 			double radius = tmath::maxd((double)focus.w, play_ring);
 			want_round(Vector3(focus.x, focus.y, focus.z), radius + STREAM_BODY, radius + SURFACE_BODY, wanted, keep);
+			mark_collision(Vector3(focus.x, focus.y, focus.z), radius + SURFACE_BODY);
 		}
 	}
 	stream_keep = keep;
@@ -803,6 +808,9 @@ void ChunkedTerrainWorld::look_for_streamed_chunks() {
 		}
 	}
 	stream_wanted = wanted;
+	if (surface) {
+		update_collision_reach();
+	}
 	std::vector<std::pair<double, Vector3i>> keyed;
 	for (const auto &entry : wanted) {
 		if (stream_loaded.count(entry.first) || stream_inflight.count(entry.first)) {
@@ -822,6 +830,100 @@ void ChunkedTerrainWorld::look_for_streamed_chunks() {
 	}
 }
 
+void ChunkedTerrainWorld::mark_collision(const Vector3 &point, double reach) {
+	if (!surface_streaming() || column_collide.empty()) {
+		return;
+	}
+	double extent = chunk_size;
+	Vector3 corner = _grid_corner();
+	double far = reach + COLLISION_KEEP;
+	Vector2 flat = Vector2(point.x, point.z);
+	int low_x = MAX(tmath::floori(((double)point.x - far - (double)corner.x) / extent), 0);
+	int high_x = MIN(tmath::floori(((double)point.x + far - (double)corner.x) / extent), stream_grid.x - 1);
+	int low_z = MAX(tmath::floori(((double)point.z - far - (double)corner.z) / extent), 0);
+	int high_z = MIN(tmath::floori(((double)point.z + far - (double)corner.z) / extent), stream_grid.z - 1);
+	for (int column_x = low_x; column_x <= high_x; column_x++) {
+		for (int column_z = low_z; column_z <= high_z; column_z++) {
+			Vector2 low = Vector2((real_t)((double)corner.x + column_x * extent), (real_t)((double)corner.z + column_z * extent));
+			double distance = flat.distance_to(flat.clamp(low, low + Vector2(1, 1) * (real_t)extent));
+			if (distance > far) {
+				continue;
+			}
+			uint8_t &flag = column_collide[column_x + column_z * stream_grid.x];
+			flag = MAX(flag, (uint8_t)(distance <= reach ? 2 : 1));
+		}
+	}
+}
+
+bool ChunkedTerrainWorld::collision_wanted(const Vector3i &chunk_coordinate) const {
+	if (!surface_streaming() || column_collide.empty() || chunk_coordinate.x < 0 || chunk_coordinate.z < 0 ||
+			chunk_coordinate.x >= stream_grid.x || chunk_coordinate.z >= stream_grid.z) {
+		return true;
+	}
+	int index = chunk_coordinate.x + chunk_coordinate.z * stream_grid.x;
+	// The underground only stands near the bodies: always.
+	return chunk_coordinate.y < band_floor[index] || column_collide[index] != 0;
+}
+
+bool ChunkedTerrainWorld::chunk_lacks_collision(const Vector3i &chunk_coordinate) const {
+	if (!generate_collision || editor_hint()) {
+		return false;
+	}
+	auto found = chunks.find(chunk_coordinate);
+	return found != chunks.end() && found->second != nullptr && found->second->lacks_collision();
+}
+
+void ChunkedTerrainWorld::note_collision(const Vector3i &chunk_coordinate) {
+	auto found = chunks.find(chunk_coordinate);
+	if (found != chunks.end() && found->second != nullptr && found->second->is_collided()) {
+		collided.insert(chunk_coordinate);
+	} else {
+		collided.erase(chunk_coordinate);
+	}
+}
+
+// Collision for the band chunks that came into a body's reach (rebuilt on the brush's lane),
+// and none for those every body has left behind.
+void ChunkedTerrainWorld::update_collision_reach() {
+	if (!generate_collision) {
+		return;
+	}
+	int added = 0;
+	for (int index = 0; index < stream_grid.x * stream_grid.z && added < COLLISION_ADDS_PER_LOOK; index++) {
+		if (column_collide[index] != 2) {
+			continue;
+		}
+		int column_x = index % stream_grid.x;
+		int column_z = index / stream_grid.x;
+		for (int chunk_y = band_floor[index]; chunk_y < stream_grid.y && added < COLLISION_ADDS_PER_LOOK; chunk_y++) {
+			Vector3i chunk_coordinate(column_x, chunk_y, column_z);
+			if (!stream_loaded.count(chunk_coordinate) || inflight_chunk_coordinates.count(chunk_coordinate) ||
+					pending_rebuilds.count(chunk_coordinate) || !chunk_lacks_collision(chunk_coordinate)) {
+				continue;
+			}
+			_queue_chunk_rebuild(chunk_coordinate, AABB());
+			added += 1;
+		}
+	}
+	if (added > 0) {
+		pending_rebuild_collision = true;
+		async_rebuild_requested = true;
+	}
+	std::vector<Vector3i> dropped;
+	for (const Vector3i &chunk_coordinate : collided) {
+		if (!collision_wanted(chunk_coordinate)) {
+			dropped.push_back(chunk_coordinate);
+		}
+	}
+	for (const Vector3i &chunk_coordinate : dropped) {
+		auto found = chunks.find(chunk_coordinate);
+		if (found != chunks.end() && found->second != nullptr) {
+			found->second->clear_collision();
+		}
+		collided.erase(chunk_coordinate);
+	}
+}
+
 bool ChunkedTerrainWorld::stream_kept(const Vector3i &chunk_coordinate) const {
 	if (stream_keep.count(chunk_coordinate)) {
 		return true;
@@ -835,7 +937,7 @@ bool ChunkedTerrainWorld::stream_kept(const Vector3i &chunk_coordinate) const {
 }
 
 void ChunkedTerrainWorld::want_round(const Vector3 &point, double reach, double surface_reach, CoordMap<double> &wanted,
-		CoordSet &keep) {
+		CoordSet &keep, double surface_keep) {
 	double extent = chunk_size;
 	Vector3 corner = _grid_corner();
 	double far = reach + STREAM_KEEP;
@@ -866,7 +968,7 @@ void ChunkedTerrainWorld::want_round(const Vector3 &point, double reach, double 
 		return;
 	}
 	// The surface band, by how far its column is across the ground.
-	double far_surface = surface_reach + SURFACE_KEEP;
+	double far_surface = surface_reach + surface_keep;
 	Vector2 flat = Vector2(point.x, point.z);
 	int low_x = MAX(tmath::floori(((double)point.x - far_surface - (double)corner.x) / extent), 0);
 	int high_x = MIN(tmath::floori(((double)point.x + far_surface - (double)corner.x) / extent), stream_grid.x - 1);
@@ -898,6 +1000,7 @@ void ChunkedTerrainWorld::free_streamed_chunk(const Vector3i &chunk_coordinate) 
 	if (stream_loaded.erase(chunk_coordinate) > 0) {
 		note_band(chunk_coordinate, 1);
 	}
+	collided.erase(chunk_coordinate);
 	if (liquids != nullptr) {
 		liquids->unload(chunk_coordinate);
 	}
@@ -993,6 +1096,8 @@ void ChunkedTerrainWorld::reset_stream() {
 	stream_keep.clear();
 	stream_queue.clear();
 	stream_tick = 0;
+	collided.clear();
+	column_collide.clear();
 	for (size_t index = 0; index < band_floor.size() && index < band_missing.size(); index++) {
 		band_missing[index] = stream_grid.y - band_floor[index];
 	}
@@ -1019,7 +1124,8 @@ bool ChunkedTerrainWorld::ground_missing_under(Node3D *body) {
 	for (int chunk_x = low.x; chunk_x < high.x + 1; chunk_x++) {
 		for (int chunk_z = low.z; chunk_z < high.z + 1; chunk_z++) {
 			for (int chunk_y = low.y; chunk_y < high.y + 1; chunk_y++) {
-				if (!_stands(Vector3i(chunk_x, chunk_y, chunk_z))) {
+				Vector3i chunk_coordinate(chunk_x, chunk_y, chunk_z);
+				if (!_stands(chunk_coordinate) || chunk_lacks_collision(chunk_coordinate)) {
 					return true;
 				}
 			}
@@ -1125,7 +1231,7 @@ void ChunkedTerrainWorld::build_chunk_at(const Vector3i &chunk_coordinate, const
 		chunk->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
 	}
 	add_child(chunk);
-	chunk->apply_build_result(result, settings->rebuild_collision);
+	chunk->apply_build_result(result, settings->rebuild_collision && collision_wanted(chunk_coordinate));
 	if (liquids != nullptr && result->liquid_seed.is_valid()) {
 		liquids->take_seed(result->liquid_seed);
 	}
@@ -1143,6 +1249,7 @@ void ChunkedTerrainWorld::build_chunk_at(const Vector3i &chunk_coordinate, const
 		found->second->queue_free();
 	}
 	chunks[chunk_coordinate] = chunk;
+	note_collision(chunk_coordinate);
 }
 
 void ChunkedTerrainWorld::log_rebuild_complete(int chunk_count, const Ref<TerrainSettings> &settings,
@@ -1772,7 +1879,8 @@ void ChunkedTerrainWorld::apply_async_job(BuildJob *job) {
 			continue;
 		}
 		if (!job->prepare_only) {
-			chunk->apply_build_result(result, generate_collision);
+			chunk->apply_build_result(result, generate_collision && collision_wanted(chunk_coordinate));
+			note_collision(chunk_coordinate);
 			if (liquids != nullptr && result->liquid_seed.is_valid()) {
 				liquids->take_seed(result->liquid_seed);
 			}
