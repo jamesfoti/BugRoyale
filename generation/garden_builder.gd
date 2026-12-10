@@ -1689,6 +1689,13 @@ func _fence_box() -> AABB:
 	var box: AABB = get_play_bounds()
 	if not _fences_the_lot():
 		return box
+	if _surrounds_house():
+		# The region is the lot itself.
+		var inset_lot: Rect2 = region.grow(-FENCE_INSET * structure_scale)
+		return AABB(
+			Vector3(inset_lot.position.x, box.position.y, inset_lot.position.y),
+			Vector3(inset_lot.size.x, box.size.y, inset_lot.size.y)
+		)
 	var terrain: OpenTerrain = (
 		_terrain if _terrain != null else get_node_or_null(terrain_path) as OpenTerrain
 	)
@@ -1713,6 +1720,10 @@ func _fences_the_lot() -> bool:
 ## whole fenced ground with no house beside it.
 func _yard_box() -> AABB:
 	var box: AABB = get_play_bounds()
+	if _surrounds_house():
+		# The lot round the house: everything inside the fence (the beds keep off the house
+		# themselves, _bed_fits).
+		return _fence_box()
 	if house_wall < 0 or not region.has_area():
 		return box
 	var inset: float = FENCE_INSET * structure_scale

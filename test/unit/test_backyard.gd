@@ -145,6 +145,16 @@ func test_round_a_house_the_garden_keeps_off_it_and_a_game_may_start_on_any_side
 	var at_the_wall := Rect2(house_in_metres.end.x + 0.2, 0.0, 1.0, 2.0)
 	assert_false(garden._bed_fits(at_the_wall), "nor against its wall: a path round it")
 	assert_gt(garden._bed_count_scale(), 1.0, "more beds on a lot than in a yard")
+	# The beds' yard is inside the fence on every side, the house's side of the lot too.
+	var fence: AABB = garden._fence_box()
+	var yard: Rect2 = garden._bed_yard()
+	var fence_rect := Rect2(
+		(fence.position.x - garden._center.x) / garden._s,
+		(fence.position.z - garden._center.z) / garden._s,
+		fence.size.x / garden._s,
+		fence.size.z / garden._s
+	)
+	assert_true(fence_rect.encloses(yard), "no bed across the fence")
 	assert_lte(garden._bed_count_scale(), GardenBuilder.BED_COUNT_SCALE_MAX)
 	var lawn_only: int = garden._tuft_count()
 	garden.house_footprint = Rect2()
