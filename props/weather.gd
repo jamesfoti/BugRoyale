@@ -39,10 +39,13 @@ const RAINING: float = 0.05
 ## The rain streaks: how many at the heaviest, how far round the camera and how high over it
 ## they start, their size and speed in real metres (times the map's scale), how fast the
 ## rain shows or hides, and frames between looks for a roof.
-const STREAKS: int = 3500
+const STREAKS: int = 6000
 const STREAK_REACH: float = 45.0
 const STREAK_HEIGHT: float = 40.0
-const STREAK_SIZE := Vector3(0.0012, 0.022, 0.0012)
+## (Thinner or fainter than this, they did not show from the camera behind a bug, by night least
+## of all.)
+const STREAK_SIZE := Vector3(0.0025, 0.03, 0.0025)
+const STREAK_COLOR := Color(0.78, 0.82, 0.9, 0.75)
 const STREAK_SPEED: float = 0.5
 const SHELTER_RATE: float = 2.0
 const SHELTER_EVERY: int = 10
@@ -288,7 +291,7 @@ func _build_streaks() -> void:
 	process.initial_velocity_min = fall_speed
 	process.initial_velocity_max = fall_speed * 1.2
 	process.gravity = Vector3.ZERO
-	process.color = Color(0.7, 0.75, 0.84, 0.45)
+	process.color = STREAK_COLOR
 	process.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
 	# The streaks point the way they fall, so they lean with the wind.
 	process.particle_flag_align_y = true
