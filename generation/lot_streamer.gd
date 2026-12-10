@@ -1,0 +1,167 @@
+class_name LotStreamer
+extends Node
+## Streams what stands on the street (each lot's crawlspace, house and garden, and the street's
+## furniture) the way the terrain streams its ground, round the players. Each part is built once
+## while the world loads (a garden takes most of a second to build, far too long while playing)
+## and is then switched on and off by distance:
+##
+## - out of the local player's view (VIEW round the player or the camera), a part is hidden:
+##   nothing of it is drawn;
+## - with no fighter near it either (in that view, or BODY_REACH round any other fighter), it is
+##   switched off too: it does not process, and its colliders leave the physics world.
+##
+## A part switched off keeps its place in the tree, its groups and its state (what burnt, what
+## was dug), so a world's save and a dig there still reach it. The home lot never switches off
+## (the colony, the queen and the farm live there); out of view it is only hidden. Inside a
+## crawlspace, the clutter (debris, pipes, ducts, mushrooms, bulbs) shows only within
+## INTERIOR_VIEW of the camera or the player: from further out it is out of sight under the house.
+
+## Seconds between passes.
+const EVERY: float = 0.1
+## How far past its view (or reach) a part shown (or on) goes before it is hidden (or off): no
+## flicker at the edge.
+const KEEP: float = 96.0
+## Round any fighter but the local player: where its body needs the structure to stand on.
+const BODY_REACH: float = 64.0
+## Round the camera and the local player: where a crawlspace's clutter shows.
+const INTERIOR_VIEW: float = 160.0
+const INTERIOR_NAMES: Array[StringName] = [
+	&"Debris", &"Services", &"Mushrooms", &"Ductwork", &"Bulbs"
+]
+## How long a pass may go on switching parts once it has switched one (microseconds): parts come
+## and go over a few passes instead of all in one frame. The first pass switches them all.
+const BUDGET_USEC: int = 4000
+
+## The local view (world metres), the terrain's own: past it there is no ground to stand on.
+var view: float = 672.0
+
+var _parts: Array[Dictionary] = []
+var _wait: float = 0.0
+var _first: bool = true
+
+
+## Adds a part to stream: a node standing over `rect` (world x/z). A home part never switches
+## off. `interior` (world x/z), when it has an area, is where the part's crawlspace clutter lies.
+func add_part(node: Node3D, rect: Rect2, home: bool = false, interior: Rect2 = Rect2()) -> void:
+	(
+		_parts
+		. append(
+			{
+				"node": node,
+				"rect": rect,
+				"home": home,
+				"interior": interior,
+				"shown": true,
+				"on": true,
+				"inside": true,
+				"mode": node.process_mode,
+			}
+		)
+	)
+
+
+## How many parts are shown, and how many are on: for a summary line and tests.
+func counts() -> Vector2i:
+	var shown: int = 0
+	var on: int = 0
+	for part: Dictionary in _parts:
+		shown += int(part["shown"])
+		on += int(part["on"])
+	return Vector2i(shown, on)
+
+
+func _process(delta: float) -> void:
+	_wait -= delta
+	if _wait > 0.0:
+		return
+	_wait = EVERY
+	var near: Array[Vector2] = []
+	var others: Array[Vector2] = []
+	for node: Node in get_tree().get_nodes_in_group(&"fighter"):
+		var body: Node3D = node as Node3D
+		if body == null or not body.is_inside_tree():
+			continue
+		var at := Vector2(body.global_position.x, body.global_position.z)
+		if _is_local(body):
+			near.append(at)
+		else:
+			others.append(at)
+	if near.is_empty():
+		return
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	if camera != null:
+		near.append(Vector2(camera.global_position.x, camera.global_position.z))
+	stream(near, others)
+
+
+## One pass: `near` are the local player's points (its body, the camera), `others` every other
+## fighter's (world x/z). Parts coming on or into view go first, nearest first; then those going.
+func stream(near: Array[Vector2], others: Array[Vector2]) -> void:
+	var changes: Array = []
+	for part: Dictionary in _parts:
+		var node: Node3D = part["node"]
+		if not is_instance_valid(node):
+			continue
+		var rect: Rect2 = part["rect"]
+		var from_view: float = _nearest(rect, near)
+		var shown: bool = from_view <= view + (KEEP if part["shown"] else 0.0)
+		var on: bool = (
+			shown
+			or bool(part["home"])
+			or _nearest(rect, others) <= BODY_REACH + (KEEP if part["on"] else 0.0)
+		)
+		if shown != bool(part["shown"]) or on != bool(part["on"]):
+			var coming: bool = (shown and not part["shown"]) or (on and not part["on"])
+			changes.append([0 if coming else 1, from_view, part, shown, on])
+		var interior: Rect2 = part["interior"]
+		if interior.has_area():
+			var inside: bool = (
+				_nearest(interior, near) <= INTERIOR_VIEW + (KEEP if part["inside"] else 0.0)
+			)
+			# Hidden clutter is hidden again every pass: a crawlspace rebuilt builds it shown.
+			if inside != bool(part["inside"]) or not inside:
+				part["inside"] = inside
+				_show_interior(node, inside)
+	changes.sort_custom(
+		func(left: Array, right: Array) -> bool:
+			return left[0] < right[0] or (left[0] == right[0] and float(left[1]) < float(right[1]))
+	)
+	var started: int = Time.get_ticks_usec()
+	for change: Array in changes:
+		if not _first and Time.get_ticks_usec() - started > BUDGET_USEC:
+			break
+		_switch(change[2], change[3], change[4])
+	_first = false
+
+
+func _switch(part: Dictionary, shown: bool, on: bool) -> void:
+	var node: Node3D = part["node"]
+	part["shown"] = shown
+	part["on"] = on
+	node.process_mode = part["mode"] if on else Node.PROCESS_MODE_DISABLED
+	node.visible = shown
+
+
+func _show_interior(node: Node3D, inside: bool) -> void:
+	for child_name: StringName in INTERIOR_NAMES:
+		var child: Node3D = node.get_node_or_null(NodePath(child_name)) as Node3D
+		if child != null:
+			child.visible = inside
+
+
+## The distance (x/z) from a rectangle to the nearest of some points: 0 inside it; INF for none.
+static func _nearest(rect: Rect2, points: Array[Vector2]) -> float:
+	var nearest: float = INF
+	for point: Vector2 in points:
+		var out_x: float = maxf(maxf(rect.position.x - point.x, point.x - rect.end.x), 0.0)
+		var out_z: float = maxf(maxf(rect.position.y - point.y, point.y - rect.end.y), 0.0)
+		nearest = minf(nearest, Vector2(out_x, out_z).length())
+	return nearest
+
+
+## The terrain's own test: a body says whether it is the local player, or is in "player".
+static func _is_local(body: Node3D) -> bool:
+	var local: Variant = body.get(&"is_local")
+	if local is bool:
+		return local
+	return body.is_in_group(&"player")

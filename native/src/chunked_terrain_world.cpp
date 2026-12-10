@@ -117,6 +117,12 @@ void ChunkedTerrainWorld::physics_frame() {
 			look_for_streamed_chunks();
 		}
 	}
+	if (shadow_reach > 0.0 && is_playable_world) {
+		shadow_tick += 1;
+		if (shadow_tick % STREAM_EVERY == 1) {
+			follow_shadows();
+		}
+	}
 	if (world_building && !play_waiting) {
 		order_tick += 1;
 		if (order_tick % ORDER_EVERY == 1) {
@@ -726,6 +732,55 @@ Vector3 ChunkedTerrainWorld::_grid_corner() const {
 	return get_global_position() - Vector3(stream_grid) * (real_t)chunk_size * 0.5f;
 }
 
+void ChunkedTerrainWorld::set_shadow_reach(double p_value) {
+	shadow_reach = MAX(p_value, 0.0);
+	shadow_focus_set = false;
+	if (shadow_reach <= 0.0 && is_playable_world) {
+		for (const std::pair<const Vector3i, TerrainChunk *> &entry : chunks) {
+			if (entry.second != nullptr) {
+				entry.second->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_ON);
+			}
+		}
+	}
+}
+
+void ChunkedTerrainWorld::follow_shadows() {
+	TypedArray<Node> fighters = get_tree()->get_nodes_in_group("fighter");
+	for (int index = 0; index < fighters.size(); index++) {
+		Node3D *body = Object::cast_to<Node3D>(fighters[index]);
+		if (body == nullptr || !body->is_inside_tree() || !is_local_body(body)) {
+			continue;
+		}
+		Vector3 at = body->get_global_position();
+		Vector2 focus(at.x, at.z);
+		if (shadow_focus_set && focus.distance_to(shadow_focus) < SHADOW_STEP) {
+			return;
+		}
+		shadow_focus = focus;
+		shadow_focus_set = true;
+		for (const std::pair<const Vector3i, TerrainChunk *> &entry : chunks) {
+			if (entry.second != nullptr) {
+				cast_chunk_shadow(entry.second, entry.first);
+			}
+		}
+		return;
+	}
+}
+
+void ChunkedTerrainWorld::cast_chunk_shadow(TerrainChunk *p_chunk, const Vector3i &p_chunk_coordinate) const {
+	bool casts = true;
+	if (shadow_reach > 0.0 && shadow_focus_set) {
+		Vector3 middle = get_global_position() + _chunk_corner_local(p_chunk_coordinate, Ref<TerrainSettings>()) +
+				Vector3(1.0f, 1.0f, 1.0f) * (real_t)(chunk_size * 0.5);
+		casts = Vector2(middle.x, middle.z).distance_to(shadow_focus) <= shadow_reach + chunk_size;
+	}
+	GeometryInstance3D::ShadowCastingSetting setting =
+			casts ? GeometryInstance3D::SHADOW_CASTING_SETTING_ON : GeometryInstance3D::SHADOW_CASTING_SETTING_OFF;
+	if (p_chunk->get_cast_shadows_setting() != setting) {
+		p_chunk->set_cast_shadows_setting(setting);
+	}
+}
+
 bool ChunkedTerrainWorld::is_local_body(Node3D *body) {
 	Variant local = body->get("is_local");
 	if (local.get_type() == Variant::BOOL) {
@@ -1229,6 +1284,8 @@ void ChunkedTerrainWorld::build_chunk_at(const Vector3i &chunk_coordinate, const
 	chunk->chunk_coordinate = chunk_coordinate;
 	if (!is_playable_world) {
 		chunk->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+	} else {
+		cast_chunk_shadow(chunk, chunk_coordinate);
 	}
 	add_child(chunk);
 	chunk->apply_build_result(result, settings->rebuild_collision && collision_wanted(chunk_coordinate));
@@ -2398,6 +2455,7 @@ void ChunkedTerrainWorld::_bind_methods() {
 	CTW_BIND(stream_underground, BOOL, PROPERTY_HINT_NONE, "")
 	CTW_BIND(stream_surface, BOOL, PROPERTY_HINT_NONE, "")
 	CTW_BIND(surface_view, FLOAT, PROPERTY_HINT_RANGE, "16,4096,16,suffix:m")
+	CTW_BIND(shadow_reach, FLOAT, PROPERTY_HINT_RANGE, "0,4096,16,suffix:m")
 	ADD_GROUP("", "");
 	const int script_only = PROPERTY_USAGE_NONE;
 	ClassDB::bind_method(D_METHOD("set_edit_bounds", "value"), &ChunkedTerrainWorld::set_edit_bounds);

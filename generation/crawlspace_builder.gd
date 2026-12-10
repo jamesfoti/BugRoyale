@@ -66,6 +66,10 @@ const SCREEN_PITCH: float = 0.012
 const SCREEN_WIRE: float = 0.0016
 const SCREEN_COLOR := Color(0.5, 0.52, 0.53)
 const CHAIN_LINK_SHADER: Shader = preload("res://shaders/chain_link.gdshader")
+## How far past the house's walls (real metres) a dig may still unsettle what rests under it.
+const CLUTTER_REACH: float = 0.5
+## The groups of clutter under the floor, which cast no shadows (_shade_clutter).
+const CLUTTER: Array[String] = ["Debris", "Services", "Ductwork", "Mushrooms"]
 ## The floor the debris and mushroom counts are for, in square real metres: a crawlspace under a
 ## bigger house (a region) gets that many more, up to DEBRIS_SHARE_MAX times.
 const DEBRIS_AREA: float = 25.6
@@ -301,6 +305,7 @@ func build() -> void:
 	_build_mushrooms()
 	if storm:
 		_build_storm()
+	_shade_clutter()
 	print(
 		(
 			(
@@ -324,6 +329,20 @@ func build() -> void:
 			]
 		)
 	)
+
+
+## The clutter under the floor (debris, pipes, ducts, mushrooms) casts no shadows: the subfloor
+## and the walls keep the sun off it, so its shadows (drawn into every cascade of the sun's) were
+## all cost; only the hatch's lamp would have thrown them.
+func _shade_clutter() -> void:
+	for group_name: String in CLUTTER:
+		var group: Node = get_node_or_null(group_name)
+		if group == null:
+			continue
+		for node: Node in group.find_children("*", "GeometryInstance3D", true, false):
+			(node as GeometryInstance3D).cast_shadow = (
+				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			)
 
 
 ## Rolls this build's layout from the terrain's seed: masonry, the framing grid, the pier
@@ -1937,6 +1956,10 @@ func _on_dirt(spot: Vector3) -> bool:
 ## Clears the small things a dig or a blast left over air: debris and mushrooms whose dirt,
 ## within the edit's reach, is gone.
 func _on_brush_applied(world_position: Vector3, radius: float) -> void:
+	# Everything that rests here lies under the house: a dig away from it touches none of it.
+	var under: Rect2 = get_house_rect().grow(radius + CLUTTER_REACH * _s)
+	if not under.has_point(Vector2(world_position.x, world_position.z)):
+		return
 	for resting: Array in _resting:
 		var node: Node3D = resting[0]
 		if node == null or not is_instance_valid(node):

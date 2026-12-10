@@ -15,7 +15,8 @@ extends Node3D
 ## It sizes the terrain to hold it all and gives each lot its crawlspace, house and garden (in
 ## the Lots node, which stands after the terrain so they are ready after it, as before), keeps
 ## lakes out from under the houses and the moss off the dirt under them, and walls the map's
-## edge to the sky: the lots' own fences are only as tall as a fence.
+## edge to the sky: the lots' own fences are only as tall as a fence. A LotStreamer then shows the
+## lots and the street furniture round the player and switches them off away from every fighter.
 
 const LOTS_MIN: int = 3
 const LOTS_MAX: int = 4
@@ -40,6 +41,9 @@ const DRY_MARGIN: float = 0.2
 const FENCE_LINE: float = 0.35
 ## Real metres to world metres.
 const STRUCTURE_SCALE: float = 80.0
+## The ground casts the sun's shadows this far round the player (world metres): the sun's own
+## reach is 500, and past this the haze has the ground's shadows; they cost the frame dearly.
+const SHADOW_REACH: float = 384.0
 ## The wall round the map's edge: this far in from the dirt's edge, and this far over the
 ## ground (real metres).
 const EDGE_INSET: float = 1.0
@@ -167,6 +171,8 @@ func _ready() -> void:
 	var chunks: Vector2i = layout["chunks"]
 	terrain.chunks_x = chunks.x
 	terrain.chunks_z = chunks.y
+	if terrain.get("shadow_reach") != null:
+		terrain.set("shadow_reach", SHADOW_REACH)
 	var walks: Array[Rect2] = _grade_street(terrain)
 	var dry: Array[Rect2] = [_street_rect()]
 	var bare: Array[Vector4] = []
@@ -193,6 +199,7 @@ func _ready() -> void:
 	furniture.seed_value = seed_value + 3
 	add_child(furniture)
 	var furnished: String = furniture.build()
+	_stream(lots_node, furniture)
 	var plans: Array[String] = []
 	for lot: Dictionary in lots:
 		var plan: HousePlan = lot["plan"]
@@ -370,6 +377,32 @@ func _add_lot(lots_node: Node, index: int, lot: Dictionary, walk: Rect2) -> void
 		clear.append(walk.grow(0.15 * scale_value))
 	garden.keep_clear = clear
 	lots_node.add_child(garden)
+
+
+## Hands each lot's crawlspace, house and garden (over its lot), and each piece of the street's
+## furniture, to a LotStreamer, which shows them round the player and switches them off away
+## from every fighter, as the terrain streams its ground.
+func _stream(lots_node: Node, furniture: StreetFurniture) -> void:
+	var streamer := LotStreamer.new()
+	streamer.name = "LotStreamer"
+	var terrain: Node = get_node_or_null(terrain_path)
+	if terrain != null and terrain.get("surface_view") != null:
+		streamer.view = float(terrain.get("surface_view"))
+	var lots: Array = layout["lots"]
+	for index: int in lots.size():
+		var lot: Dictionary = lots[index]
+		var rect: Rect2 = lot["rect"]
+		var home: bool = lot["home"]
+		for part_name: String in ["Crawlspace", "House", "Garden"]:
+			var part: Node3D = lots_node.get_node_or_null("Lot%d%s" % [index + 1, part_name])
+			if part == null:
+				continue
+			var interior: Rect2 = lot["house"] if part_name == "Crawlspace" else Rect2()
+			streamer.add_part(part, rect, home, interior)
+	for piece: Node in furniture.get_children():
+		var at: Vector3 = (piece as Node3D).global_position
+		streamer.add_part(piece, Rect2(at.x, at.z, 0.0, 0.0).grow(STRUCTURE_SCALE))
+	add_child(streamer)
 
 
 ## Walls round the map's edge, from under the ground to well over the sky: bugs stay on it.

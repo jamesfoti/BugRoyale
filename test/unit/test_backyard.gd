@@ -253,3 +253,33 @@ func test_the_zones_carry_every_part_of_their_look() -> void:
 		for key: String in LOOK_KEYS:
 			assert_true(look.has(key), key)
 		assert_lt(float(look["sun"]), 1.0, "a roof over it dims the sun")
+
+
+func test_a_dig_clears_only_the_plants_it_left_hanging_within_its_reach() -> void:
+	var world := OpenTerrain.new()
+	world.rebuild_on_ready = false
+	add_child_autofree(world)
+	var garden := GardenBuilder.new()
+	add_child_autofree(garden)
+	garden.set("_terrain", world)
+	var spot := Vector3(20.0, 0.0, -30.0)
+	var ground: float = world.get_surface_height_at(spot)
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = BoxMesh.new()
+	# Hanging over air in reach, standing on the ground in reach, hanging over air out of reach
+	# (and in another cell).
+	var transforms: Array = [
+		Transform3D(Basis(), Vector3(spot.x + 1.0, ground + 30.0, spot.z)),
+		Transform3D(Basis(), Vector3(spot.x - 1.0, ground, spot.z)),
+		Transform3D(Basis(), Vector3(spot.x + 40.0, ground + 30.0, spot.z)),
+	]
+	multimesh.instance_count = transforms.size()
+	for index: int in transforms.size():
+		multimesh.set_instance_transform(index, transforms[index])
+	garden.set("_drawn_plants", [[multimesh, transforms, &"grass"]])
+	garden.call("_file_plant_cells")
+	garden.call("_on_brush_applied", Vector3(spot.x, ground + 30.0, spot.z), 2.0)
+	assert_eq((transforms[0] as Transform3D).basis.x, Vector3.ZERO, "hanging in reach: cleared")
+	assert_ne((transforms[1] as Transform3D).basis.x, Vector3.ZERO, "on the ground: kept")
+	assert_ne((transforms[2] as Transform3D).basis.x, Vector3.ZERO, "out of reach: kept")

@@ -42,6 +42,9 @@ const CHAIN_LINK_SHADER: Shader = preload("res://shaders/chain_link.gdshader")
 ## past a dig's radius the plants are looked at.
 const GROUND_PROBE: float = 0.5
 const PLANT_CLEAR_MARGIN: float = 1.0
+## The cells (world metres) the drawn plants are filed in by where they stand, so a dig looks
+## only at the plants round it, not at every tuft in the yard.
+const PLANT_CELL: float = 8.0
 ## How far inside the edge of the dirt the chain-link stands, in real metres.
 const FENCE_INSET: float = 0.5
 ## The gate in a backyard's fence on a street of lots, in real metres.
@@ -178,6 +181,8 @@ var _plantings: Dictionary = {}
 ## Every plant drawn: [MultiMesh, transforms] per kind, so a dig can clear the ones it leaves
 ## hanging (_on_brush_applied).
 var _drawn_plants: Array = []
+## The drawn plants by cell (PLANT_CELL): Vector2i -> Array of drawn_index << 32 | index.
+var _plant_cells: Dictionary = {}
 ## Bed footprints in world space, for keeping lawn grass out: {"center": Vector3, "length", "width",
 ## "along_z"}.
 var _footprints: Array[Dictionary] = []
@@ -603,6 +608,7 @@ func build() -> void:
 	_commit_plantings()
 	_build_lawn()
 	_file_fuel()
+	_file_plant_cells()
 	if house_wall < 0:
 		_build_house()
 	_build_fence()
@@ -1391,26 +1397,50 @@ func _build_lawn() -> void:
 ## under it is now air. Each is reported destroyed (Crops), and may leave a seed in Burrow.
 func _on_brush_applied(world_position: Vector3, radius: float) -> void:
 	var reach: float = radius + PLANT_CLEAR_MARGIN
+	var low := Vector2i(
+		floori((world_position.x - reach) / PLANT_CELL),
+		floori((world_position.z - reach) / PLANT_CELL)
+	)
+	var high := Vector2i(
+		floori((world_position.x + reach) / PLANT_CELL),
+		floori((world_position.z + reach) / PLANT_CELL)
+	)
+	for cell_x: int in range(low.x, high.x + 1):
+		for cell_z: int in range(low.y, high.y + 1):
+			for packed: int in _plant_cells.get(Vector2i(cell_x, cell_z), []):
+				_clear_if_hanging(packed >> 32, packed & 0xFFFFFFFF, world_position, reach)
+
+
+## Clears one drawn plant (_on_brush_applied) if it is within reach of the dig and the ground just
+## under it is now air.
+func _clear_if_hanging(drawn_index: int, index: int, world_position: Vector3, reach: float) -> void:
+	var drawn: Array = _drawn_plants[drawn_index]
+	var transforms: Array = drawn[1]
+	var transform: Transform3D = transforms[index]
+	if transform.basis.x == Vector3.ZERO or transform.origin.distance_to(world_position) > reach:
+		return
+	if _terrain.is_solid_at(transform.origin + Vector3.DOWN * GROUND_PROBE):
+		return
+	# Kept here too: a cleared plant is skipped by the next dig.
+	transform = Transform3D(Basis.from_scale(Vector3.ZERO), transform.origin)
+	transforms[index] = transform
+	(drawn[0] as MultiMesh).set_instance_transform(index, transform)
+	if _fuel != null:
+		_fuel.spend(Vector2i(drawn_index, index))
+	Crops.report_destroyed(get_tree(), drawn[2], transform.origin)
+
+
+## Files every drawn plant in its cell (_plant_cells), where it stands.
+func _file_plant_cells() -> void:
+	_plant_cells.clear()
 	for drawn_index: int in _drawn_plants.size():
-		var drawn: Array = _drawn_plants[drawn_index]
-		var multimesh: MultiMesh = drawn[0]
-		var transforms: Array = drawn[1]
-		var source: StringName = drawn[2]
+		var transforms: Array = _drawn_plants[drawn_index][1]
 		for index: int in transforms.size():
-			var transform: Transform3D = transforms[index]
-			if transform.basis.x == Vector3.ZERO:
-				continue
-			if transform.origin.distance_to(world_position) > reach:
-				continue
-			if _terrain.is_solid_at(transform.origin + Vector3.DOWN * GROUND_PROBE):
-				continue
-			# Kept here too: a cleared plant is skipped by the next dig.
-			transform = Transform3D(Basis.from_scale(Vector3.ZERO), transform.origin)
-			transforms[index] = transform
-			multimesh.set_instance_transform(index, transform)
-			if _fuel != null:
-				_fuel.spend(Vector2i(drawn_index, index))
-			Crops.report_destroyed(get_tree(), source, transform.origin)
+			var origin: Vector3 = (transforms[index] as Transform3D).origin
+			var cell := Vector2i(floori(origin.x / PLANT_CELL), floori(origin.z / PLANT_CELL))
+			if not _plant_cells.has(cell):
+				_plant_cells[cell] = []
+			(_plant_cells[cell] as Array).append((drawn_index << 32) | index)
 
 
 # --- Fire ---------------------------------------------------------------------------------------

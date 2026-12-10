@@ -56,6 +56,8 @@ public:
 	static constexpr int STREAM_TASKS_BEFORE_PLAY = 2;
 	static constexpr double GROUND_HOLD_REACH = 2.0;
 	static constexpr int ORDER_EVERY = 120;
+	// The ground's shadows follow the local player once it has moved this far (metres).
+	static constexpr double SHADOW_STEP = 16.0;
 	// Surface streaming: the ground round a body that is not the local player, how far past its
 	// reach ground is kept before it is freed, and how long a spawn's ask holds ground.
 	static constexpr double SURFACE_BODY = 32.0;
@@ -110,6 +112,10 @@ public:
 	// Stream the surface too (see the top of this file), within this many metres of the player.
 	bool stream_surface = false;
 	double surface_view = 672.0;
+	// The ground casts the sun's shadows only within this many metres (x/z) of the local player:
+	// further out they are lost in the haze, and every chunk drawn into every cascade costs a
+	// frame. 0 casts everywhere.
+	double shadow_reach = 0.0;
 	// Water in the caves, and liquid that flows when the ground is dug (`TerrainLiquids`).
 	bool liquids_enabled = true;
 
@@ -285,6 +291,8 @@ public:
 	bool get_stream_surface() const { return stream_surface; }
 	void set_surface_view(double p_value) { surface_view = MAX(p_value, 16.0); }
 	double get_surface_view() const { return surface_view; }
+	void set_shadow_reach(double p_value);
+	double get_shadow_reach() const { return shadow_reach; }
 	void set_liquids_enabled(bool p_value);
 	bool get_liquids_enabled() const { return liquids_enabled; }
 	void set_edit_bounds(const AABB &v) { edit_bounds = v; }
@@ -408,6 +416,12 @@ protected:
 	bool ground_complete(const CoordSet &set) const;
 	void emit_build_progress();
 	void follow_local_player();
+	// Shadow reach: which chunks cast, round where the local player stands.
+	Vector2 shadow_focus;
+	bool shadow_focus_set = false;
+	int shadow_tick = 0;
+	void follow_shadows();
+	void cast_chunk_shadow(TerrainChunk *p_chunk, const Vector3i &p_chunk_coordinate) const;
 	bool streaming() const;
 	int streamed_below(const Vector2i &column) const;
 	void look_for_streamed_chunks();
