@@ -683,7 +683,8 @@ func _build_subfloor_and_joists(extents: Vector3) -> void:
 				_ceiling - _joist_depth * 0.5,
 				_center.z + sign * (_half.z - _wall - _joist_width * 0.5)
 			),
-			_wood(0)
+			_wood(0),
+			MapInfo.STRUCTURE_LAYER
 		)
 		# And the band joists closing the ends of the joist bays, on the outer edge of the
 		# walls the joists run along (clear of a rotted gap inside them): without them the
@@ -697,19 +698,66 @@ func _build_subfloor_and_joists(extents: Vector3) -> void:
 				_ceiling - _joist_depth * 0.5,
 				_center.z
 			),
-			_wood(2)
+			_wood(2),
+			MapInfo.STRUCTURE_LAYER
 		)
-	# One slab collider for the whole joist zone and subfloor (in pieces round the rotted gap),
-	# on the structure layer.
+	# Colliders, on the structure layer: the subfloor (in pieces round the rotted gap) and every
+	# joist on its own (the rim and band joists above), so a bug can climb or fly up between the
+	# joists to the subfloor's underside.
 	for piece: Rect2 in _floor_pieces(extents):
 		var middle: Vector2 = piece.get_center()
 		_collider(
 			framing,
-			"CeilingCollider",
-			Vector3(piece.size.x, _joist_depth + subfloor, piece.size.y),
-			Vector3(middle.x, _ceiling - _joist_depth * 0.5 + subfloor * 0.5, middle.y),
+			"SubfloorCollider",
+			Vector3(piece.size.x, subfloor, piece.size.y),
+			Vector3(middle.x, _ceiling + subfloor * 0.5, middle.y),
 			MapInfo.STRUCTURE_LAYER
 		)
+	# Over the wall the rotted gap is beside, solid blocking from the sill up to the subfloor, so
+	# the wall's inner face runs straight on up into the gap for a bug climbing it.
+	var blocking: Rect2 = _gap_wall_strip(extents)
+	if blocking.has_area():
+		_box(
+			framing,
+			"Blocking",
+			Vector3(blocking.size.x, _joist_depth, blocking.size.y),
+			Vector3(
+				blocking.get_center().x, _ceiling - _joist_depth * 0.5, blocking.get_center().y
+			),
+			_wood(2 if blocking.size.y > blocking.size.x else 0),
+			MapInfo.STRUCTURE_LAYER
+		)
+	for joist_x: float in joist_xs:
+		_collider(
+			framing,
+			"JoistCollider",
+			Vector3(_joist_width, _joist_depth, extents.z),
+			Vector3(joist_x, _ceiling - _joist_depth * 0.5, _center.z),
+			MapInfo.STRUCTURE_LAYER
+		)
+
+
+## The strip over the top of the wall the rotted gap is beside, from the outside edge to the
+## gap (world x/z), or none without a gap.
+func _gap_wall_strip(extents: Vector3) -> Rect2:
+	if not _gap.has_area():
+		return Rect2()
+	var whole := Rect2(
+		_center.x - extents.x * 0.5, _center.z - extents.z * 0.5, extents.x, extents.z
+	)
+	var wall: int = 2 if open_wall < 0 else (open_wall + 1 if open_wall % 2 == 0 else open_wall - 1)
+	match wall:
+		0:
+			return Rect2(
+				whole.position.x, whole.position.y, whole.size.x, _gap.position.y - whole.position.y
+			)
+		1:
+			return Rect2(whole.position.x, _gap.end.y, whole.size.x, whole.end.y - _gap.end.y)
+		3:
+			return Rect2(_gap.end.x, whole.position.y, whole.end.x - _gap.end.x, whole.size.y)
+	return Rect2(
+		whole.position.x, whole.position.y, _gap.position.x - whole.position.x, whole.size.y
+	)
 
 
 ## The subfloor's footprint in world x/z, less the rotted gap: the whole of it, or the pieces
