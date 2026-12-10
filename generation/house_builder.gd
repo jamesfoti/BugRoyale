@@ -54,6 +54,16 @@ const YARD_MAX: float = 7.2
 const DRY_MARGIN: float = 0.2
 ## How far the siding over the framing (the skirt) stands proud of it, in real metres.
 const SKIRT_PROUD: float = 0.01
+## The steps up to the door out (the floor stands about a metre over the dirt): a stoop level
+## with the floor STOOP deep, then steps of about STEP_RISE each STEP_RUN deep down to the
+## ground, STEP_SIDE wider than the door each side, at most STEPS_MAX (the ground kept clear for
+## them is sized for that many). Poured concrete.
+const STOOP: float = 0.9
+const STEP_RISE: float = 0.18
+const STEP_RUN: float = 0.28
+const STEP_SIDE: float = 0.2
+const STEPS_MAX: int = 8
+const STEP_COLOR := Color(0.62, 0.61, 0.58)
 ## Frames between looks at whether the camera is in the house (for the lamp's shadows).
 const SHADOW_CHECK_FRAMES: int = 10
 
@@ -164,6 +174,9 @@ func _plan_map() -> void:
 		# round it.
 		garden.region = Rect2(middle - half, half * 2.0)
 		garden.house_footprint = house
+		var stairs: Rect2 = _stairs_rect(house, scale_value)
+		if stairs.has_area():
+			garden.keep_clear = [stairs.grow(0.2 * scale_value)]
 	terrain.dry_areas = [house.grow(DRY_MARGIN * scale_value)]
 	# Bare soil under the house: nothing green grows where the sun never reaches. The ground's
 	# material is this map's own copy, so the scene's stays as it was.
@@ -195,6 +208,7 @@ func build() -> void:
 		plan.length = _rect.size.y / _s
 	_build_walls()
 	_build_skirt()
+	_build_stairs()
 	_build_partitions()
 	_build_ceiling_and_roof()
 	_build_lights()
@@ -346,6 +360,61 @@ func _wall_piece(
 	else:
 		full.x = _wall
 	_collider(parent, "WallCollider", full, middle)
+
+
+## Where the steps to the door out stand (world x/z), the most of them there can be.
+func _stairs_rect(house: Rect2, scale_value: float) -> Rect2:
+	var door: Dictionary = _door_opening()
+	if door.is_empty():
+		return Rect2()
+	var half_width: float = (float(door["width"]) * 0.5 + STEP_SIDE) * scale_value
+	var reach: float = (STOOP + STEP_RUN * (STEPS_MAX - 1)) * scale_value
+	var along: float = house.position.y + float(door["along"]) * scale_value
+	return Rect2(house.end.x, along - half_width, reach, half_width * 2.0)
+
+
+## The plan's door out (it is in the garden wall), or {} with none.
+func _door_opening() -> Dictionary:
+	for opening: Dictionary in plan.openings:
+		if opening["door"] and int(opening["wall"]) == 3:
+			return opening
+	return {}
+
+
+## Steps up to the door out: a stoop level with the floor and steps down to the ground in
+## front of it, as many as the height takes, each one solid down into the dirt.
+func _build_stairs() -> void:
+	var door: Dictionary = _door_opening()
+	if door.is_empty():
+		return
+	var stairs := Node3D.new()
+	stairs.name = "Stairs"
+	add_child(stairs)
+	var terrain: Node = get_node_or_null(_crawlspace.terrain_path)
+	var footprint: Rect2 = _stairs_rect(_rect, _s)
+	var ground: float = _floor_y
+	if terrain != null and terrain.has_method("get_surface_height_at"):
+		for share: float in [0.3, 0.6, 1.0]:
+			var at := Vector3(
+				footprint.position.x + footprint.size.x * share, 0.0, footprint.get_center().y
+			)
+			ground = minf(ground, float(terrain.call("get_surface_height_at", at)))
+	var height: float = _floor_y - ground
+	var steps: int = clampi(ceili(height / (STEP_RISE * _s)), 1, STEPS_MAX)
+	var rise: float = height / steps
+	var bottom: float = ground - 0.3 * _s
+	var concrete: StandardMaterial3D = _material(STEP_COLOR)
+	# From the stoop down: each step is a block from under the dirt up to its tread, reaching out
+	# from the wall to its nose, so the stack is solid and each nose stands proud of the next.
+	for index: int in steps:
+		var top: float = _floor_y - index * rise
+		var reach: float = (STOOP + STEP_RUN * index) * _s
+		var size := Vector3(reach, top - bottom, footprint.size.y)
+		var center := Vector3(
+			footprint.position.x + reach * 0.5, (top + bottom) * 0.5, footprint.get_center().y
+		)
+		_mesh_box(stairs, "Step", size, center, concrete)
+		_collider(stairs, "StepCollider", size, center)
 
 
 ## Siding down over the framing on every side: from the top of the foundation wall (under its

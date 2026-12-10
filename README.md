@@ -30,7 +30,7 @@ Play
   from the world's seed (`HousePlan`): a one-storey ranch house of one to three bedrooms and
   one bathroom up to one for each bedroom, about 7 by 7.5 m (1 bed, 1 bath) to 8 by 14.5 m
   (3 and 3). A living room with the kitchen in it runs the depth of one end, with the door
-  out to the garden; a hall leads down the rest between two strips of bedrooms and
+  out to the garden up a concrete stoop and steps; a hall leads down the rest between two strips of bedrooms and
   bathrooms, each with a doorway onto the hall and a window, and furniture against the
   walls (beds, dressers and desks; toilets, sinks and tubs; counters, a couch, a TV and a
   dining table). The map is laid out round the house before it builds: the terrain holds

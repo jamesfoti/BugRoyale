@@ -154,6 +154,8 @@ const TUFT_AREA: float = 512.0 * 512.0
 ## region the whole lot): beds, grass and trees go all round it and keep off it, and a game
 ## starts on one of its four sides. Empty: the yard is the region, beside the house or not.
 var house_footprint: Rect2 = Rect2()
+## Ground nothing is planted on (world x/z): the house's steps. Beds, grass and trees keep off.
+var keep_clear: Array[Rect2] = []
 var _terrain: OpenTerrain
 var _center: Vector3
 var _half: Vector3
@@ -452,7 +454,19 @@ func _bed_fits(rect: Rect2) -> bool:
 		)
 		if rect.intersects(house.grow(BED_HOUSE_CLEAR)):
 			return false
+	for clear: Rect2 in keep_clear:
+		var kept := Rect2((clear.position - Vector2(_center.x, _center.z)) / _s, clear.size / _s)
+		if rect.intersects(kept.grow(BED_HOUSE_CLEAR)):
+			return false
 	return _bed_stays_dry(rect)
+
+
+## Whether a point (world x/z) is on ground kept clear of planting.
+func _kept_clear(at: Vector2) -> bool:
+	for clear: Rect2 in keep_clear:
+		if clear.has_point(at):
+			return true
+	return false
 
 
 ## How many times the usual number of beds this garden gets: more on a lot round a house.
@@ -1319,7 +1333,11 @@ func _build_lawn() -> void:
 		var x: float = _center.x + _rng.randf_range(-_half.x + margin, _half.x - margin)
 		var z: float = _center.z + _rng.randf_range(-_half.z + margin, _half.z - margin)
 		var spot := Vector3(x, 0.0, z)
-		if _in_any_bed(spot, 0.12 * _s) or house_footprint.has_point(Vector2(x, z)):
+		if (
+			_in_any_bed(spot, 0.12 * _s)
+			or house_footprint.has_point(Vector2(x, z))
+			or _kept_clear(Vector2(x, z))
+		):
 			continue
 		spot.y = _dirt_height(spot) - 0.05
 		# The height knows nothing of what the caves cut open (a sinkhole, a ravine, a cave
@@ -1786,7 +1804,7 @@ func _tree_spots() -> Array[Vector3]:
 			var around: Rect2 = yard.grow(_rng.randf_range(TREE_REACH_MIN, TREE_REACH_MAX) * _s)
 			flat = _on_outline(around, _rng.randf())
 		var spot := Vector3(flat.x, 0.0, flat.y)
-		if _too_near_house(spot) or _near_a_bed(spot):
+		if _too_near_house(spot) or _near_a_bed(spot) or _kept_clear(flat):
 			continue
 		var crowded: bool = false
 		for other: Vector3 in spots:
