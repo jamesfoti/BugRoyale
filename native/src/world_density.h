@@ -196,6 +196,8 @@ public:
 	static constexpr double DRY_RISE = 60.0;
 	// Whether a point lies in a dry area.
 	bool is_dry(double p_world_x, double p_world_z) const;
+	// Whether a point is within p_margin of a dry area.
+	bool is_dry_near(double p_world_x, double p_world_z, double p_margin) const;
 	// The ground's height as the lakes and rivers plan on it: the surface, with a dry area raised
 	// into a low roof so rain runs off it and no river is routed across it. (A hollow too deep
 	// for the roof to lift out keeps its lake in the plan; the lakes leave dry areas out.)

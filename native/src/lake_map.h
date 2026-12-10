@@ -29,6 +29,10 @@ public:
 	// A hollow holds no lake shallower than this, or smaller than this many square metres.
 	static constexpr double MIN_DEPTH = 0.75;
 	static constexpr double MIN_AREA = 300.0;
+	// A lake keeps its shore this far from a dry area (under the backyard's house): its level
+	// drops under the ground of every grid point that near one, so its edge follows the ground's
+	// own contour there and is never cut along the area's straight side.
+	static constexpr double DRY_SHORE = 3.0 * CELL;
 	// The wetness a hollow starts holding water at, and the wetness it brims at.
 	static constexpr double WET_START = 0.35;
 	static constexpr double WET_FULL = 0.75;

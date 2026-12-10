@@ -183,6 +183,17 @@ Ref<LakeMap> LakeMap::build(const WorldDensity &p_density, double p_amount) {
 		double wetness = (double)p_density.climate_at(lowest_x, lowest_z).y + p_density.lake_wetness;
 		double share = tmath::smoothstep(WET_START, WET_FULL, wetness) * tmath::clampd(p_amount, 0.0, 1.0);
 		double level = MIN(bottom + (spill - bottom) * share, spill - RIM_MARGIN);
+		// Kept off the dry areas: under the ground (and the shore's metre over it) of every point
+		// near one, so the shore there is the ground's contour, not the area's edge.
+		if (!p_density.dry_areas.is_empty()) {
+			for (int index : members) {
+				double member_x = map->origin_x + ((double)(index % map->width) + 0.5) * CELL;
+				double member_z = map->origin_z + ((double)(index / map->width) + 0.5) * CELL;
+				if (p_density.is_dry_near(member_x, member_z, DRY_SHORE)) {
+					level = MIN(level, (double)heights[index] - 1.0);
+				}
+			}
+		}
 		if (level - bottom < MIN_DEPTH) {
 			continue;
 		}

@@ -795,6 +795,16 @@ bool WorldDensity::is_dry(double p_world_x, double p_world_z) const {
 	return false;
 }
 
+bool WorldDensity::is_dry_near(double p_world_x, double p_world_z, double p_margin) const {
+	for (int index = 0; index + 3 < dry_areas.size(); index += 4) {
+		if (p_world_x >= dry_areas[index] - p_margin && p_world_z >= dry_areas[index + 1] - p_margin &&
+				p_world_x <= dry_areas[index + 2] + p_margin && p_world_z <= dry_areas[index + 3] + p_margin) {
+			return true;
+		}
+	}
+	return false;
+}
+
 double WorldDensity::planning_height(double p_world_x, double p_world_z) const {
 	double height = sample_open_terrain_height(p_world_x, p_world_z);
 	for (int index = 0; index + 3 < dry_areas.size(); index += 4) {
