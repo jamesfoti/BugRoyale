@@ -91,6 +91,8 @@ public:
 	double lake_wetness = 0.0;
 	// Rectangles (min x, min z, max x, max z, four floats each) the lakes and rivers keep out of.
 	PackedFloat32Array dry_areas;
+	// Ground levelled to a height: six floats each, min x, min z, max x, max z, height, blend.
+	PackedFloat32Array level_areas;
 	double region_strength = 0.0;
 	double region_lowland = 0.2;
 	double region_ridge = 0.0;
@@ -213,6 +215,7 @@ public:
 	double curve_height(double unit) const;
 	double surface_slope(double world_x, double world_z, double height) const;
 	double flat_spot_height(double height, double world_x, double world_z) const;
+	double level_height(double p_height, double p_world_x, double p_world_z) const;
 	void prepare_flat_spots();
 	TypedArray<Vector3> flat_spot_points() const;
 	double terrace_height(double height, double world_x, double world_z) const;

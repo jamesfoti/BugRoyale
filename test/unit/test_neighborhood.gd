@@ -3,7 +3,8 @@ extends GutTest
 ## street, inside the map and never overlapping; each house inside its lot with its front on the
 ## same line, its steps inside the lot, and the backyard behind it inside the lot; the verge,
 ## sidewalks and road across the map in that order, clear of the lots; one home; and the same
-## seed, the same street.
+## seed, the same street. Level areas grade the ground: flat to their height inside, the natural
+## ground back beyond their blend, a sharp step where the blend is nothing.
 
 const SEEDS: int = 60
 const CHUNK: float = 16.0
@@ -48,3 +49,22 @@ func test_the_lots_line_the_street_without_overlapping() -> void:
 	var first: Dictionary = NeighborhoodPlanner.lay_out(42, CHUNK)
 	assert_eq(again["chunks"], first["chunks"], "the same seed, the same street")
 	assert_eq((again["lots"] as Array).size(), (first["lots"] as Array).size())
+
+
+func test_level_areas_grade_the_ground() -> void:
+	var world := OpenTerrain.new()
+	world.rebuild_on_ready = false
+	world.noise_amplitude = 20.0
+	add_child_autofree(world)
+	var spot := Vector3(10.0, 0.0, 10.0)
+	var far := Vector3(-60.0, 0.0, -60.0)
+	var natural: float = world.get_surface_height_at(far)
+	var level: float = world.get_surface_height_at(spot) + 7.0
+	world.level_areas = [
+		{"rect": Rect2(0.0, 0.0, 40.0, 40.0), "height": level, "blend": 10.0},
+		{"rect": Rect2(30.0, 0.0, 10.0, 40.0), "height": level - 3.0, "blend": 0.0},
+	]
+	assert_almost_eq(world.get_surface_height_at(spot), level, 0.01, "flat inside")
+	assert_almost_eq(world.get_surface_height_at(Vector3(35.0, 0.0, 20.0)), level - 3.0, 0.01)
+	assert_almost_eq(world.get_surface_height_at(Vector3(29.9, 0.0, 20.0)), level, 0.01, "a step")
+	assert_almost_eq(world.get_surface_height_at(far), natural, 0.01, "untouched beyond the blend")

@@ -9,8 +9,9 @@ extends Node3D
 ## none rolls its own, fitted to its crawlspace.
 ##
 ## Inside: a lamp in every room, the plan's furniture, and (the home lot's house, `terrarium`)
-## against the living room's back wall a table with a terrarium on it, an open-topped glass tank holding a terrain of its own
-## (TerrariumTerrain) with the terrarium map's moss, ferns, mushrooms and trees. The way in is
+## against the living room's back wall a table with a terrarium on it, an open-topped glass
+## tank holding a terrain of its own (TerrariumTerrain) with the terrarium map's moss, ferns,
+## mushrooms and trees. The way in is
 ## from the crawlspace, up the back of the foundation wall and through the rotted gap in the
 ## subfloor beside the table (CrawlspaceBuilder.floor_gap); then up a table leg and over the
 ## glass. The inside of the house is a lighting zone (Atmosphere.ZONE_GROUP).

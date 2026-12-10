@@ -223,6 +223,7 @@ Ref<WorldDensity> WorldDensity::clone_for_build() const {
 	clone->river_scale = river_scale;
 	clone->lake_wetness = lake_wetness;
 	clone->dry_areas = dry_areas;
+	clone->level_areas = level_areas;
 	clone->octave_noises = octave_noises;
 	clone->height_lacunarity = height_lacunarity;
 	clone->height_gain = height_gain;
@@ -874,6 +875,25 @@ double WorldDensity::sample_open_terrain_height(double world_x, double world_z) 
 	}
 	if (flat_spot_count > 0) {
 		height = flat_spot_height(height, world_x, world_z);
+	}
+	if (!level_areas.is_empty()) {
+		height = level_height(height, world_x, world_z);
+	}
+	return height;
+}
+
+double WorldDensity::level_height(double p_height, double p_world_x, double p_world_z) const {
+	double height = p_height;
+	for (int index = 0; index + 5 < level_areas.size(); index += 6) {
+		double out_x = tmath::maxd(tmath::maxd(level_areas[index] - p_world_x, p_world_x - level_areas[index + 2]), 0.0);
+		double out_z = tmath::maxd(tmath::maxd(level_areas[index + 1] - p_world_z, p_world_z - level_areas[index + 3]), 0.0);
+		double outside = std::sqrt(out_x * out_x + out_z * out_z);
+		double blend = level_areas[index + 5];
+		if (outside > blend) {
+			continue;
+		}
+		double weight = outside <= 0.0 ? 1.0 : 1.0 - tmath::smoothstep(0.0, blend, outside);
+		height = tmath::lerpd(height, level_areas[index + 4], weight);
 	}
 	return height;
 }

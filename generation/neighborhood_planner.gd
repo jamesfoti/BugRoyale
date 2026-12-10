@@ -44,6 +44,20 @@ const STRUCTURE_SCALE: float = 80.0
 ## ground (real metres).
 const EDGE_INSET: float = 1.0
 const EDGE_HEIGHT: float = 10.0
+## The street is graded: levelled to the ground's middle height there, the natural ground coming
+## back over STREET_BLEND, and the road a CURB lower with a sharp step. Paved with slabs of the
+## terrain itself (diggable, tinted): PAVE_ABOVE over the graded ground and PAVE_DEPTH into it;
+## a concrete curb CURB_WIDTH wide down each side of the road; and a front walk WALK_WIDTH wide
+## from each house's front steps to the sidewalk. All in real metres.
+const CURB: float = 0.15
+const STREET_BLEND: float = 0.6
+const PAVE_ABOVE: float = 0.005
+const PAVE_DEPTH: float = 0.05
+const CURB_WIDTH: float = 0.15
+const WALK_WIDTH: float = 1.0
+const ASPHALT := Color(0.09, 0.09, 0.1, 0.0)
+const CONCRETE := Color(0.5, 0.49, 0.46, 0.0)
+const CURB_COLOR := Color(0.56, 0.55, 0.52, 0.0)
 
 @export var terrain_path: NodePath = ^"../TerrainWorld"
 @export var lots_path: NodePath = ^"../Lots"
@@ -153,11 +167,12 @@ func _ready() -> void:
 	var chunks: Vector2i = layout["chunks"]
 	terrain.chunks_x = chunks.x
 	terrain.chunks_z = chunks.y
-	var dry: Array[Rect2] = []
+	var walks: Array[Rect2] = _grade_street(terrain)
+	var dry: Array[Rect2] = [_street_rect()]
 	var bare: Array[Vector4] = []
 	var lots: Array = layout["lots"]
 	for index: int in lots.size():
-		_add_lot(lots_node, index, lots[index])
+		_add_lot(lots_node, index, lots[index], walks[index])
 		var house: Rect2 = lots[index]["house"]
 		dry.append(house.grow(DRY_MARGIN * STRUCTURE_SCALE))
 		bare.append(Vector4(house.position.x, house.position.y, house.end.x, house.end.y))
@@ -200,8 +215,107 @@ func _shift(offset: Vector2) -> void:
 			lot[key] = Rect2(rect.position + offset, rect.size)
 
 
+## The street across the map: the verge, the sidewalks and the road, world x/z.
+func _street_rect() -> Rect2:
+	var verge: Rect2 = layout["verge"]
+	var near: Rect2 = (layout["sidewalks"] as Array)[1]
+	return Rect2(verge.position.x, verge.position.y, near.end.x - verge.position.x, verge.size.y)
+
+
+## Grades and paves the street (above), and lays each lot's front walk; the walks (world x/z),
+## one a lot.
+func _grade_street(terrain: OpenTerrain) -> Array[Rect2]:
+	var scale_value: float = STRUCTURE_SCALE
+	var street: Rect2 = _street_rect()
+	var heights: Array[float] = []
+	var step: float = 64.0
+	var x: float = street.position.x + step * 0.5
+	while x < street.end.x:
+		var z: float = street.position.y + step * 0.5
+		while z < street.end.y:
+			heights.append(terrain.get_surface_height_at(Vector3(x, 0.0, z)))
+			z += step
+		x += step
+	heights.sort()
+	var level: float = heights[heights.size() / 2] if not heights.is_empty() else 0.0
+	var curb: float = CURB * scale_value
+	var road: Rect2 = layout["road"]
+	# Past the map's ends, so nothing of the grade's edge shows at them.
+	var beyond: float = 4000.0
+	var long_street := Rect2(
+		street.position.x, street.position.y - beyond, street.size.x, street.size.y + beyond * 2.0
+	)
+	var long_road := Rect2(
+		road.position.x, road.position.y - beyond, road.size.x, road.size.y + beyond * 2.0
+	)
+	terrain.level_areas = [
+		{"rect": long_street, "height": level, "blend": STREET_BLEND * scale_value},
+		{"rect": long_road, "height": level - curb, "blend": 0.0},
+	]
+	var above: float = PAVE_ABOVE * scale_value
+	var depth: float = PAVE_DEPTH * scale_value
+	var curb_width: float = CURB_WIDTH * scale_value
+	var solids: Array[Dictionary] = []
+	# The first solid at a point gives the ground its tint: curbs, then sidewalks, then the road.
+	for edge: float in [long_road.position.x, long_road.end.x - curb_width]:
+		var strip := Rect2(edge, long_road.position.y, curb_width, long_road.size.y)
+		solids.append(_slab(strip, level - curb - depth, level + above, CURB_COLOR))
+	for walk: Rect2 in layout["sidewalks"]:
+		var long_walk := Rect2(walk.position.x, long_road.position.y, walk.size.x, long_road.size.y)
+		solids.append(_slab(long_walk, level - depth, level + above, CONCRETE))
+	var paved := Rect2(
+		long_road.position.x + curb_width,
+		long_road.position.y,
+		long_road.size.x - curb_width * 2.0,
+		long_road.size.y
+	)
+	solids.append(_slab(paved, level - curb - depth, level - curb + above, ASPHALT))
+	# Each house's front walk, from the sidewalk to its front steps, over the ground as it lies.
+	var near: Rect2 = (layout["sidewalks"] as Array)[1]
+	var walks: Array[Rect2] = []
+	for lot: Dictionary in layout["lots"]:
+		var plan: HousePlan = lot["plan"]
+		var house: Rect2 = lot["house"]
+		var walk := Rect2()
+		for opening: Dictionary in plan.openings:
+			if opening["door"] and int(opening["wall"]) == 2:
+				var along: float = house.position.y + float(opening["along"]) * scale_value
+				var half: float = WALK_WIDTH * scale_value * 0.5
+				walk = Rect2(near.end.x, along - half, house.position.x - near.end.x, half * 2.0)
+		walks.append(walk)
+		if not walk.has_area():
+			continue
+		var lowest: float = INF
+		var highest: float = -INF
+		for share: float in [0.0, 0.25, 0.5, 0.75, 1.0]:
+			var at := Vector3(walk.position.x + walk.size.x * share, 0.0, walk.get_center().y)
+			# The street's grade reaches into the front yard: the ground as it will lie.
+			var ground: float = terrain.get_surface_height_at(at)
+			lowest = minf(lowest, ground)
+			highest = maxf(highest, ground)
+		solids.append(_slab(walk, lowest - depth, highest + above, CONCRETE, false))
+	terrain.solids = terrain.solids + solids
+	return walks
+
+
+## A slab of ground (a terrain solid) over a rectangle (world x/z), from bottom to top, tinted:
+## a stadium along the rectangle's long side (`along_z`), its rounded ends just past it.
+func _slab(rect: Rect2, bottom: float, top: float, tint: Color, along_z: bool = true) -> Dictionary:
+	var radius: float = (rect.size.x if along_z else rect.size.y) * 0.5
+	var half_length: float = (rect.size.y if along_z else rect.size.x) * 0.5 + radius
+	var middle: Vector2 = rect.get_center()
+	return {
+		"center": Vector3(middle.x, bottom, middle.y),
+		"half_length": half_length,
+		"radius": radius,
+		"height": top - bottom,
+		"along_z": along_z,
+		"tint": tint,
+	}
+
+
 ## A lot's crawlspace, house and garden, in the Lots node.
-func _add_lot(lots_node: Node, index: int, lot: Dictionary) -> void:
+func _add_lot(lots_node: Node, index: int, lot: Dictionary, walk: Rect2) -> void:
 	var plan: HousePlan = lot["plan"]
 	var house_rect: Rect2 = lot["house"]
 	var home: bool = lot["home"]
@@ -242,6 +356,8 @@ func _add_lot(lots_node: Node, index: int, lot: Dictionary) -> void:
 	var clear: Array[Rect2] = []
 	for stairs: Rect2 in HouseBuilder.stairs_rects(plan, house_rect, scale_value):
 		clear.append(stairs.grow(0.2 * scale_value))
+	if walk.has_area():
+		clear.append(walk.grow(0.15 * scale_value))
 	garden.keep_clear = clear
 	lots_node.add_child(garden)
 
