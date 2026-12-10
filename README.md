@@ -323,6 +323,7 @@ as an editor plugin. Suites live in `test/unit`:
 | `test_crops.gd` | Seeds and plants in Burrow: every kind has its numbers, a seed and both looks; a plant grows over its days and its stalk with it; plants keep their spacing; wild seeds suit the land; grown clover hides a bug from the hornets while it is in it; a grown cactus pricks an enemy and spares the colony |
 | `test_backyard.gd` | The backyard: Burrow plays it and the match modes the separate maps (full size and small); the ceiling over a point is the lowest covering it; the subfloor leaves the rotted gap by the back wall and covers the rest; the gap comes up between the vents nearest the spot the house asks for, within the living room's stretch of wall; the lighting zones carry every part of their look |
 | `test_house_plan.gd` | The house's floor plan: every mix from 1 bed and 1 bath to 3 and 3 comes up, never more bathrooms than bedrooms; the rooms fill the house without overlapping; every bedroom and bathroom has one doorway onto the hall and a window; the openings fit their walls with one door out from the living room; the furniture stands in its rooms clear of doorways, the table, the floor gap and one another, with a bed in every bedroom and a toilet in every bathroom |
+| `test_surface_streaming.gd` | Surface streaming: play's ground stands round the player while the far end of the map is not built; the haze stops at the built edge; walking to the far end builds it there, with a hole dug there before it was ever built; and the ground left behind is freed |
 | `test_lakes.gd` | The lakes: a bowl in a wet climate holds one lake just under its rim, half full at half the amount, none in a dry climate or at nothing, a chunk's seed fills the open cells under the lake's level and leaves those over it dry, no column down a pit's cliff stands dry under the water beside it, and caves made to open everywhere keep out of the top metres under the lake |
 | `test_liquid_gameplay.gd` | The liquids in play on a small wet map: a `LiquidSource` pours its volume into the lake, `LiquidHazards` hurts in sewage and not in water, a head under the lake runs out of breath, and `MapInfo` counts a point under it as under water |
 | `test_natural_terrain.gd` | The ground's natural shapes: a wet sloping valley drains into one river down its floor, cut into the ground and filled part way, none dry or at nothing; a seed rolls the same landform each time and every one turns up over the seeds, a basin sinks its middle by its depth and leaves the ground beyond it; erosion changes the surface and keeps it in range; caves keep to districts with solid rock between, the rock layers tilt, canyons add air under the tunnels, rooms open only beside a passage, shafts wander, and the underground is mostly rock |
@@ -785,6 +786,21 @@ not yet placed waits for it. Above ground the haze closes in short of the neares
 built yet (`get_built_reach`, at least 60 m off), so the edge of the built ground never
 shows, and opens out as the build spreads; once the map is built the air above ground is
 clear.
+
+**Surface streaming.** A map with `stream_surface` on (the backyard) keeps no chunk for good:
+the surface streams as the underground does. Its ground stands within `surface_view` (672 m,
+past where the haze closes) of the local player, within 32 m of every other body and round
+each spot a spawn asked for (for 20 s, till the body stands there), and is freed 96 m beyond
+that; the underground below each column's surface band still streams round the bodies. The
+map's "build" is then only the wait for the ground round the player's spawn: on a 3-bed
+backyard play starts 2.9 s in with about 300 chunks standing, and at most 14,000 to 20,000
+stand at once of the 529,000 in its grid (the map built in full stood 48,000). What was dug
+or built comes back with the ground, since the edits are kept apart from the chunks, and
+water that was disturbed (rain, a dig, a flow) is kept by the liquids when its chunk goes.
+The band is wanted and kept by whole columns, so a look costs a pass over the columns, not
+an entry for each of tens of thousands of chunks; the haze's reach is the nearest column with
+band chunks missing. A map of any size costs the same to load and to hold; flying faster
+than the ground builds (debug fly at 140 m/s) shows it filling in.
 The terrarium's ground builds the same way: its room spawns the terrain a frame after
 the scene goes in and starts the build (`begin_build`), the loading screen takes the
 terrain in when it appears (`MapInfo.terrain_worlds`), the room forwards the build's

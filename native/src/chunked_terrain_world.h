@@ -2,6 +2,13 @@
 // build behind the game (every chunk once, at full detail, the ground round the player
 // first), the underground streamed round the bodies, the holds that keep a body off ground
 // not built yet, the brush and its rebuilds, and the edits as saved and shared.
+//
+// With stream_surface the surface streams too: no chunk is built for good. The ground stands
+// within surface_view of the local player (past where the haze closes), round every other
+// body and round each spot a spawn asked for, and is freed once well out of reach; what was dug
+// or built comes back with it (the edits are kept apart from the chunks, and disturbed water is
+// kept by TerrainLiquids). The map's "build" then ends once the ground round the player stands.
+// A map of any size costs the same to load and to hold.
 #pragma once
 
 #include "chunk_mesh_builder.h"
@@ -49,6 +56,11 @@ public:
 	static constexpr int STREAM_TASKS_BEFORE_PLAY = 2;
 	static constexpr double GROUND_HOLD_REACH = 2.0;
 	static constexpr int ORDER_EVERY = 120;
+	// Surface streaming: the ground round a body that is not the local player, how far past its
+	// reach ground is kept before it is freed, and how long a spawn's ask holds ground.
+	static constexpr double SURFACE_BODY = 32.0;
+	static constexpr double SURFACE_KEEP = 96.0;
+	static constexpr int FOCUS_MSEC = 20000;
 
 	// Tasks of the map's build on the pool at once (set from the processor count).
 	static int world_build_in_flight();
@@ -83,6 +95,9 @@ public:
 	int max_concurrent_rebuild_tasks = 4;
 	double play_ring = 96.0;
 	bool stream_underground = false;
+	// Stream the surface too (see the top of this file), within this many metres of the player.
+	bool stream_surface = false;
+	double surface_view = 672.0;
 	// Water in the caves, and liquid that flows when the ground is dug (`TerrainLiquids`).
 	bool liquids_enabled = true;
 
@@ -254,6 +269,10 @@ public:
 	double get_play_ring() const { return play_ring; }
 	void set_stream_underground(bool v) { stream_underground = v; }
 	bool get_stream_underground() const { return stream_underground; }
+	void set_stream_surface(bool p_value) { stream_surface = p_value; }
+	bool get_stream_surface() const { return stream_surface; }
+	void set_surface_view(double p_value) { surface_view = MAX(p_value, 16.0); }
+	double get_surface_view() const { return surface_view; }
 	void set_liquids_enabled(bool p_value);
 	bool get_liquids_enabled() const { return liquids_enabled; }
 	void set_edit_bounds(const AABB &v) { edit_bounds = v; }
@@ -308,6 +327,8 @@ protected:
 	int world_build_placed = 0;
 	int64_t world_build_started_msec = 0;
 	std::vector<Vector4> build_focus;
+	// When each build focus was asked for (surface streaming lets them go after FOCUS_MSEC).
+	std::vector<uint64_t> build_focus_msec;
 	std::vector<Vector4> primary_focus;
 	std::vector<Vector4> order_focus;
 	int order_tick = 0;
@@ -322,6 +343,15 @@ protected:
 	std::vector<int> column_missing;
 
 	std::vector<int> stream_floor;
+	// Each column's surface band starts at this layer (under it, the streamed underground), and
+	// with surface streaming how many of the band's chunks do not stand.
+	std::vector<int> band_floor;
+	std::vector<int> band_missing;
+	// The surface band is wanted and kept by whole columns (a chunk each would be tens of
+	// thousands of entries every look): how near its nearest asker wants a column (INF: not
+	// wanted), and whether any keeps it.
+	std::vector<double> column_want;
+	std::vector<uint8_t> column_keep;
 	Vector3i stream_grid;
 	CoordSet stream_loaded;
 	CoordSet stream_inflight;
@@ -365,7 +395,12 @@ protected:
 	bool streaming() const;
 	int streamed_below(const Vector2i &column) const;
 	void look_for_streamed_chunks();
-	void want_round(const Vector3 &point, double reach, CoordMap<double> &wanted, CoordSet &keep) const;
+	void want_round(const Vector3 &point, double reach, double surface_reach, CoordMap<double> &wanted,
+			CoordSet &keep);
+	bool stream_kept(const Vector3i &chunk_coordinate) const;
+	bool surface_streaming() const;
+	void note_band(const Vector3i &chunk_coordinate, int change);
+	double surface_built_reach(const Vector3 &world_position) const;
 	void free_streamed_chunk(const Vector3i &chunk_coordinate);
 	void fill_stream();
 	bool stream_waiting() const;

@@ -155,6 +155,7 @@ void ChunkedTerrainWorld::rebuild_all() {
 void ChunkedTerrainWorld::focus_build_at(const Vector3 &world_position, double radius, bool primary) {
 	Vector4 focus = Vector4(world_position.x, world_position.y, world_position.z, (real_t)radius);
 	build_focus.push_back(focus);
+	build_focus_msec.push_back(Time::get_singleton()->get_ticks_msec());
 	double reach = radius;
 	if (primary) {
 		primary_focus.clear();
@@ -208,6 +209,9 @@ bool ChunkedTerrainWorld::play_ground_ready() {
 }
 
 double ChunkedTerrainWorld::get_built_reach(const Vector3 &world_position) const {
+	if (surface_streaming()) {
+		return surface_built_reach(world_position);
+	}
 	if (!world_building || column_missing.empty()) {
 		return tmath::INF_D;
 	}
@@ -330,13 +334,16 @@ void ChunkedTerrainWorld::queue_every_chunk() {
 void ChunkedTerrainWorld::mark_deep_chunks(const Ref<TerrainSettings> &settings, const Vector3i &grid) {
 	deep.clear();
 	stream_floor.clear();
+	band_floor.clear();
+	band_missing.clear();
 	stream_grid = grid;
 	Ref<WorldDensity> density = _get_bake_density();
 	if (!density->open_terrain_enabled || grid.y < 2) {
 		return;
 	}
+	bool surface = stream_surface && !editor_hint();
 	std::vector<int> floors;
-	if (stream_underground) {
+	if (stream_underground || surface) {
 		floors.assign(grid.x * grid.z, 0);
 	}
 	double extent = settings->chunk_world_size;
@@ -362,12 +369,25 @@ void ChunkedTerrainWorld::mark_deep_chunks(const Ref<TerrainSettings> &settings,
 					streamed = chunk_y + 1;
 				}
 			}
-			if (stream_underground) {
+			if (!floors.empty()) {
 				floors[column_x + column_z * grid.x] = streamed;
 			}
 		}
 	}
-	stream_floor = floors;
+	if (surface) {
+		// Everything streams: the band over each column's floor by surface_view, under it by the
+		// underground's reach.
+		band_floor = floors;
+		band_missing.assign(grid.x * grid.z, 0);
+		for (int index = 0; index < grid.x * grid.z; index++) {
+			band_missing[index] = grid.y - band_floor[index];
+		}
+		stream_floor.assign(grid.x * grid.z, grid.y);
+		return;
+	}
+	if (stream_underground) {
+		stream_floor = floors;
+	}
 }
 
 void ChunkedTerrainWorld::count_missing_columns() {
@@ -417,12 +437,17 @@ void ChunkedTerrainWorld::poll_world_build() {
 	if (world_build_placed < world_build_total || !world_build_tasks.empty()) {
 		return;
 	}
+	if (surface_streaming() && !play_ground_ready()) {
+		// The ground streams: the map's build is the wait for the ground round the player.
+		return;
+	}
 	log_rebuild_complete((int)chunks.size(), world_build_settings, world_build_grid,
 			(int64_t)Time::get_singleton()->get_ticks_msec() - world_build_started_msec, world_build_summary);
 	world_build_summary = String();
 	world_building = false;
 	world_build_settings.unref();
 	build_focus.clear();
+	build_focus_msec.clear();
 	primary_focus.clear();
 	order_focus.clear();
 	play_columns.clear();
@@ -597,7 +622,7 @@ std::vector<Vector3i> ChunkedTerrainWorld::_chunks_touching(const Vector3 &world
 
 void ChunkedTerrainWorld::emit_build_progress() {
 	play_waiting = world_building && !play_ground_ready();
-	if (!play_waiting || world_build_placed >= world_build_total) {
+	if (!play_waiting || (!surface_streaming() && world_build_placed >= world_build_total)) {
 		emit_signal("build_progress", MIN(world_build_placed, world_build_total), world_build_total);
 		return;
 	}
@@ -635,7 +660,45 @@ void ChunkedTerrainWorld::follow_local_player() {
 // --- Streaming the underground ------------------------------------------------------------------
 
 bool ChunkedTerrainWorld::streaming() const {
-	return stream_underground && !stream_floor.empty() && !editor_hint();
+	return (stream_underground || stream_surface) && !stream_floor.empty() && !editor_hint();
+}
+
+bool ChunkedTerrainWorld::surface_streaming() const {
+	return stream_surface && !band_floor.empty() && !editor_hint();
+}
+
+void ChunkedTerrainWorld::note_band(const Vector3i &chunk_coordinate, int change) {
+	if (!surface_streaming() || chunk_coordinate.x < 0 || chunk_coordinate.z < 0 ||
+			chunk_coordinate.x >= stream_grid.x || chunk_coordinate.z >= stream_grid.z) {
+		return;
+	}
+	int index = chunk_coordinate.x + chunk_coordinate.z * stream_grid.x;
+	if (chunk_coordinate.y >= band_floor[index]) {
+		band_missing[index] += change;
+	}
+}
+
+double ChunkedTerrainWorld::surface_built_reach(const Vector3 &world_position) const {
+	double extent = chunk_size;
+	Vector3 corner = _grid_corner();
+	double range = surface_view + SURFACE_KEEP;
+	Vector2 flat = Vector2(world_position.x, world_position.z);
+	int low_x = MAX(tmath::floori(((double)world_position.x - range - (double)corner.x) / extent), 0);
+	int high_x = MIN(tmath::floori(((double)world_position.x + range - (double)corner.x) / extent), stream_grid.x - 1);
+	int low_z = MAX(tmath::floori(((double)world_position.z - range - (double)corner.z) / extent), 0);
+	int high_z = MIN(tmath::floori(((double)world_position.z + range - (double)corner.z) / extent), stream_grid.z - 1);
+	double nearest = range;
+	for (int column_z = low_z; column_z <= high_z; column_z++) {
+		for (int column_x = low_x; column_x <= high_x; column_x++) {
+			if (band_missing[column_x + column_z * stream_grid.x] <= 0) {
+				continue;
+			}
+			Vector2 low = Vector2((real_t)((double)corner.x + column_x * extent), (real_t)((double)corner.z + column_z * extent));
+			Vector2 closest = flat.clamp(low, low + Vector2(1, 1) * (real_t)extent);
+			nearest = tmath::mind(nearest, (double)flat.distance_to(closest));
+		}
+	}
+	return nearest;
 }
 
 bool ChunkedTerrainWorld::_is_streamed(const Vector3i &chunk_coordinate) const {
@@ -652,6 +715,9 @@ bool ChunkedTerrainWorld::_is_streamed(const Vector3i &chunk_coordinate) const {
 int ChunkedTerrainWorld::streamed_below(const Vector2i &column) const {
 	if (stream_floor.empty() || column.x < 0 || column.y < 0 || column.x >= stream_grid.x || column.y >= stream_grid.z) {
 		return 0;
+	}
+	if (surface_streaming()) {
+		return band_floor[column.x + column.y * stream_grid.x];
 	}
 	return stream_floor[column.x + column.y * stream_grid.x];
 }
@@ -671,26 +737,72 @@ bool ChunkedTerrainWorld::is_local_body(Node3D *body) {
 void ChunkedTerrainWorld::look_for_streamed_chunks() {
 	CoordMap<double> wanted;
 	CoordSet keep;
+	bool surface = surface_streaming();
+	if (surface) {
+		column_want.assign(stream_grid.x * stream_grid.z, tmath::INF_D);
+		column_keep.assign(stream_grid.x * stream_grid.z, 0);
+	}
+	if (surface && !world_building) {
+		// A spawn's ask holds its ground a while, till the body that asked stands there.
+		uint64_t now = Time::get_singleton()->get_ticks_msec();
+		for (size_t index = build_focus.size(); index > 0; index--) {
+			if (index - 1 < build_focus_msec.size() && now - build_focus_msec[index - 1] > (uint64_t)FOCUS_MSEC) {
+				build_focus.erase(build_focus.begin() + (index - 1));
+				build_focus_msec.erase(build_focus_msec.begin() + (index - 1));
+			}
+		}
+	}
 	TypedArray<Node> fighters = get_tree()->get_nodes_in_group("fighter");
 	for (int i = 0; i < fighters.size(); i++) {
 		Node3D *body = Object::cast_to<Node3D>(fighters[i]);
 		if (body == nullptr || !body->is_inside_tree()) {
 			continue;
 		}
-		double reach = is_local_body(body) ? STREAM_VIEW : STREAM_BODY;
-		want_round(body->get_global_position(), reach, wanted, keep);
+		bool local = is_local_body(body);
+		double reach = local ? STREAM_VIEW : STREAM_BODY;
+		double surface_reach = surface ? (local ? surface_view : SURFACE_BODY) : 0.0;
+		want_round(body->get_global_position(), reach, surface_reach, wanted, keep);
 	}
 	for (const Vector4 &focus : build_focus) {
-		want_round(Vector3(focus.x, focus.y, focus.z), tmath::maxd(focus.w, 0.0) + STREAM_BODY, wanted, keep);
+		double radius = tmath::maxd(focus.w, 0.0);
+		want_round(Vector3(focus.x, focus.y, focus.z), radius + STREAM_BODY, surface ? radius + SURFACE_BODY : 0.0,
+				wanted, keep);
 	}
+	if (surface) {
+		for (const Vector4 &focus : primary_focus) {
+			double radius = tmath::maxd((double)focus.w, play_ring);
+			want_round(Vector3(focus.x, focus.y, focus.z), radius + STREAM_BODY, radius + SURFACE_BODY, wanted, keep);
+		}
+	}
+	stream_keep = keep;
 	std::vector<Vector3i> loaded(stream_loaded.begin(), stream_loaded.end());
 	for (const Vector3i &chunk_coordinate : loaded) {
-		if (!keep.count(chunk_coordinate)) {
+		if (!stream_kept(chunk_coordinate)) {
 			free_streamed_chunk(chunk_coordinate);
 		}
 	}
+	if (surface) {
+		// The wanted columns' band chunks not standing yet join the wanted.
+		for (int column_z = 0; column_z < stream_grid.z; column_z++) {
+			for (int column_x = 0; column_x < stream_grid.x; column_x++) {
+				int index = column_x + column_z * stream_grid.x;
+				if (band_missing[index] <= 0 || column_want[index] == tmath::INF_D) {
+					continue;
+				}
+				for (int chunk_y = band_floor[index]; chunk_y < stream_grid.y; chunk_y++) {
+					Vector3i chunk_coordinate(column_x, chunk_y, column_z);
+					if (stream_loaded.count(chunk_coordinate) || stream_inflight.count(chunk_coordinate)) {
+						continue;
+					}
+					auto found = wanted.find(chunk_coordinate);
+					if (found == wanted.end() || column_want[index] < found->second) {
+						wanted[chunk_coordinate] = column_want[index];
+					}
+				}
+			}
+		}
+	}
 	stream_wanted = wanted;
-	stream_keep = keep;
 	std::vector<std::pair<double, Vector3i>> keyed;
 	for (const auto &entry : wanted) {
 		if (stream_loaded.count(entry.first) || stream_inflight.count(entry.first)) {
@@ -710,7 +822,20 @@ void ChunkedTerrainWorld::look_for_streamed_chunks() {
 	}
 }
 
-void ChunkedTerrainWorld::want_round(const Vector3 &point, double reach, CoordMap<double> &wanted, CoordSet &keep) const {
+bool ChunkedTerrainWorld::stream_kept(const Vector3i &chunk_coordinate) const {
+	if (stream_keep.count(chunk_coordinate)) {
+		return true;
+	}
+	if (!surface_streaming() || column_keep.empty() || chunk_coordinate.x < 0 || chunk_coordinate.z < 0 ||
+			chunk_coordinate.x >= stream_grid.x || chunk_coordinate.z >= stream_grid.z) {
+		return false;
+	}
+	int index = chunk_coordinate.x + chunk_coordinate.z * stream_grid.x;
+	return chunk_coordinate.y >= band_floor[index] && column_keep[index] != 0;
+}
+
+void ChunkedTerrainWorld::want_round(const Vector3 &point, double reach, double surface_reach, CoordMap<double> &wanted,
+		CoordSet &keep) {
 	double extent = chunk_size;
 	Vector3 corner = _grid_corner();
 	double far = reach + STREAM_KEEP;
@@ -720,7 +845,7 @@ void ChunkedTerrainWorld::want_round(const Vector3 &point, double reach, CoordMa
 	Vector3i high = Vector3i((int)high_f.x, (int)high_f.y, (int)high_f.z).min(stream_grid - Vector3i(1, 1, 1));
 	for (int chunk_x = low.x; chunk_x < high.x + 1; chunk_x++) {
 		for (int chunk_z = low.z; chunk_z < high.z + 1; chunk_z++) {
-			int floor_y = stream_floor[chunk_x + chunk_z * stream_grid.x];
+			int floor_y = streamed_below(Vector2i(chunk_x, chunk_z));
 			for (int chunk_y = low.y; chunk_y < MIN(high.y, floor_y - 1) + 1; chunk_y++) {
 				Vector3i chunk_coordinate(chunk_x, chunk_y, chunk_z);
 				Vector3 chunk_low = corner + Vector3(chunk_coordinate) * (real_t)extent;
@@ -737,6 +862,30 @@ void ChunkedTerrainWorld::want_round(const Vector3 &point, double reach, CoordMa
 			}
 		}
 	}
+	if (surface_reach <= 0.0 || !surface_streaming()) {
+		return;
+	}
+	// The surface band, by how far its column is across the ground.
+	double far_surface = surface_reach + SURFACE_KEEP;
+	Vector2 flat = Vector2(point.x, point.z);
+	int low_x = MAX(tmath::floori(((double)point.x - far_surface - (double)corner.x) / extent), 0);
+	int high_x = MIN(tmath::floori(((double)point.x + far_surface - (double)corner.x) / extent), stream_grid.x - 1);
+	int low_z = MAX(tmath::floori(((double)point.z - far_surface - (double)corner.z) / extent), 0);
+	int high_z = MIN(tmath::floori(((double)point.z + far_surface - (double)corner.z) / extent), stream_grid.z - 1);
+	for (int column_x = low_x; column_x <= high_x; column_x++) {
+		for (int column_z = low_z; column_z <= high_z; column_z++) {
+			Vector2 low = Vector2((real_t)((double)corner.x + column_x * extent), (real_t)((double)corner.z + column_z * extent));
+			double distance = flat.distance_to(flat.clamp(low, low + Vector2(1, 1) * (real_t)extent));
+			if (distance > far_surface) {
+				continue;
+			}
+			int index = column_x + column_z * stream_grid.x;
+			column_keep[index] = 1;
+			if (distance <= surface_reach && distance < column_want[index]) {
+				column_want[index] = distance;
+			}
+		}
+	}
 }
 
 void ChunkedTerrainWorld::free_streamed_chunk(const Vector3i &chunk_coordinate) {
@@ -746,7 +895,9 @@ void ChunkedTerrainWorld::free_streamed_chunk(const Vector3i &chunk_coordinate) 
 		found->second->queue_free();
 	}
 	chunks.erase(chunk_coordinate);
-	stream_loaded.erase(chunk_coordinate);
+	if (stream_loaded.erase(chunk_coordinate) > 0) {
+		note_band(chunk_coordinate, 1);
+	}
 	if (liquids != nullptr) {
 		liquids->unload(chunk_coordinate);
 	}
@@ -758,7 +909,7 @@ void ChunkedTerrainWorld::fill_stream() {
 	int cells = get_cells_per_axis();
 	int samples = (cells + 1) * (cells + 1) * (cells + 1);
 	int per_task = CLAMP(BUILD_TASK_SAMPLES / samples, 1, 8);
-	bool holding_back = world_building && play_waiting;
+	bool holding_back = world_building && play_waiting && !surface_streaming();
 	int in_flight = world_build_in_flight();
 	while (stream_waiting() && pool_load() < in_flight) {
 		if (holding_back && (int)stream_tasks.size() >= STREAM_TASKS_BEFORE_PLAY) {
@@ -788,7 +939,7 @@ bool ChunkedTerrainWorld::stream_waiting() const {
 	if (stream_queue.empty()) {
 		return false;
 	}
-	if (!(world_building && play_waiting)) {
+	if (surface_streaming() || !(world_building && play_waiting)) {
 		return true;
 	}
 	auto found = stream_wanted.find(stream_queue.back());
@@ -797,7 +948,8 @@ bool ChunkedTerrainWorld::stream_waiting() const {
 }
 
 void ChunkedTerrainWorld::poll_stream() {
-	uint64_t deadline = ticks_usec() + PLACE_BUDGET_USEC;
+	// Streaming the whole surface, the stream places what the map's build did, on its budget.
+	uint64_t deadline = ticks_usec() + (uint64_t)(surface_streaming() ? place_budget_usec : PLACE_BUDGET_USEC);
 	for (size_t i = 0; i < stream_tasks.size();) {
 		if (ticks_usec() >= deadline) {
 			break;
@@ -812,11 +964,12 @@ void ChunkedTerrainWorld::poll_stream() {
 			Ref<ChunkBuildResult> result = job->results[job->placed];
 			job->placed += 1;
 			stream_inflight.erase(chunk_coordinate);
-			if (!stream_keep.count(chunk_coordinate) || stream_loaded.count(chunk_coordinate)) {
+			if (!stream_kept(chunk_coordinate) || stream_loaded.count(chunk_coordinate)) {
 				continue;
 			}
 			build_chunk_at(chunk_coordinate, result, job->settings);
 			stream_loaded.insert(chunk_coordinate);
+			note_band(chunk_coordinate, -1);
 			emit_signal("ground_placed", _get_chunk_world_aabb(chunk_coordinate, job->settings));
 		}
 		if (job->placed >= (int)job->chunk_coordinates.size()) {
@@ -840,6 +993,9 @@ void ChunkedTerrainWorld::reset_stream() {
 	stream_keep.clear();
 	stream_queue.clear();
 	stream_tick = 0;
+	for (size_t index = 0; index < band_floor.size() && index < band_missing.size(); index++) {
+		band_missing[index] = stream_grid.y - band_floor[index];
+	}
 }
 
 bool ChunkedTerrainWorld::ground_missing_under(Node3D *body) {
@@ -902,6 +1058,7 @@ void ChunkedTerrainWorld::abandon_world_build() {
 	column_missing.clear();
 	world_build_settings.unref();
 	build_focus.clear();
+	build_focus_msec.clear();
 	primary_focus.clear();
 	order_focus.clear();
 	play_columns.clear();
@@ -2131,6 +2288,8 @@ void ChunkedTerrainWorld::_bind_methods() {
 	CTW_BIND(max_concurrent_rebuild_tasks, INT, PROPERTY_HINT_RANGE, "1,8,1")
 	CTW_BIND(play_ring, FLOAT, PROPERTY_HINT_RANGE, "0,256,1,suffix:m")
 	CTW_BIND(stream_underground, BOOL, PROPERTY_HINT_NONE, "")
+	CTW_BIND(stream_surface, BOOL, PROPERTY_HINT_NONE, "")
+	CTW_BIND(surface_view, FLOAT, PROPERTY_HINT_RANGE, "16,4096,16,suffix:m")
 	ADD_GROUP("", "");
 	const int script_only = PROPERTY_USAGE_NONE;
 	ClassDB::bind_method(D_METHOD("set_edit_bounds", "value"), &ChunkedTerrainWorld::set_edit_bounds);

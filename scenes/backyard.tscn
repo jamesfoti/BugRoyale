@@ -26,6 +26,7 @@ chunk_size = 16.0
 surface_layer = 3
 surface_height_offset = -8.0
 stream_underground = true
+stream_surface = true
 noise_seed = 21
 noise_amplitude = 1.6
 caves_enabled = true
