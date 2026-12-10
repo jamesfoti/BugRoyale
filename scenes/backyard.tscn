@@ -3,18 +3,16 @@
 [ext_resource type="Material" path="res://materials/backyard_ground.tres" id="2"]
 [ext_resource type="Script" uid="uid://jysu1w1r2tv7" path="res://scenes/terrain_hud.gd" id="3"]
 [ext_resource type="Environment" uid="uid://brcqpo8f7y5it" path="res://materials/battlefield_env.tres" id="4"]
-[ext_resource type="Script" uid="uid://bqdjr6os25svq" path="res://generation/garden_builder.gd" id="5"]
 [ext_resource type="PackedScene" uid="uid://s8e4um0v33pc" path="res://scenes/pause_menu.tscn" id="6"]
 [ext_resource type="PackedScene" uid="uid://e0bvlu5c7saa" path="res://gui/player_item_menu.tscn" id="7"]
 [ext_resource type="Script" uid="uid://c6nhltrtsmske" path="res://scenes/player_spawner.gd" id="8"]
 [ext_resource type="PackedScene" path="res://ai/boids/bird_flock.tscn" id="9"]
-[ext_resource type="Script" path="res://generation/crawlspace_builder.gd" id="10"]
-[ext_resource type="Script" path="res://generation/house_builder.gd" id="11"]
+[ext_resource type="Script" path="res://generation/neighborhood_planner.gd" id="10"]
 
 [node name="Backyard" type="Node3D"]
 
-[node name="House" type="Node3D" parent="."]
-script = ExtResource("11")
+[node name="Neighborhood" type="Node3D" parent="."]
+script = ExtResource("10")
 
 [node name="TerrainWorld" type="OpenTerrain" parent="."]
 chunks_x = 52
@@ -44,18 +42,7 @@ shadow_enabled = true
 directional_shadow_blend_splits = true
 directional_shadow_max_distance = 500.0
 
-[node name="Garden" type="Node3D" parent="."]
-script = ExtResource("5")
-region = Rect2(-96, -256, 512, 512)
-house_wall = 2
-
-[node name="Crawlspace" type="Node3D" parent="."]
-script = ExtResource("10")
-structure_scale = 80.0
-region = Rect2(-416, -256, 320, 512)
-storm = false
-open_wall = 3
-floor_gap = true
+[node name="Lots" type="Node3D" parent="."]
 
 [node name="BirdFlock" parent="." instance=ExtResource("9")]
 

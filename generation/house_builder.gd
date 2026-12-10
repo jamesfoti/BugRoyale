@@ -1,18 +1,15 @@
 class_name HouseBuilder
 extends Node3D
-## Builds the house over a crawlspace (CrawlspaceBuilder) on the backyard map, from a floor plan
-## rolled from the world's seed (HousePlan): one to three bedrooms and one bathroom up to one
-## for each bedroom, a hall, and a living room with the kitchen in it. Outside walls on the
-## subfloor, clad in siding outside and painted inside, with each room's windows and the door to
-## the garden; inside walls with open doorways; a ceiling, and a gable roof over it all.
+## Builds a house over a crawlspace (CrawlspaceBuilder) from its floor plan (HousePlan): one to
+## three bedrooms and one bathroom up to one for each bedroom, a hall, and a living room with the
+## kitchen in it. Outside walls on the subfloor, clad in siding outside and painted inside, with
+## each room's windows, the front door onto the street and the door to the garden, each up a
+## stoop and steps; inside walls with open doorways; a ceiling, and a gable roof over it all.
+## NeighborhoodPlanner plans every lot's house and hands it its plan (use_plan); a house with
+## none rolls its own, fitted to its crawlspace.
 ##
-## The house is planned first, before the map's other nodes are ready (it stands before them in
-## the scene), and the map is laid out round it: the terrain is sized to hold the house and a
-## yard (a smaller house, a smaller and quicker map), the crawlspace is the house's footprint,
-## the garden's yard is the ground in front of it, and lakes keep out from under it.
-##
-## Inside: a lamp in every room, the plan's furniture, and against the living room's back wall a
-## table with a terrarium on it, an open-topped glass tank holding a terrain of its own
+## Inside: a lamp in every room, the plan's furniture, and (the home lot's house, `terrarium`)
+## against the living room's back wall a table with a terrarium on it, an open-topped glass tank holding a terrain of its own
 ## (TerrariumTerrain) with the terrarium map's moss, ferns, mushrooms and trees. The way in is
 ## from the crawlspace, up the back of the foundation wall and through the rotted gap in the
 ## subfloor beside the table (CrawlspaceBuilder.floor_gap); then up a table leg and over the
@@ -42,16 +39,6 @@ const ZONE_LOOK: Dictionary = {
 	"fog_end": 900.0,
 	"fog_density": 0.0,
 }
-## The map round the house, in real metres, each rolled per world: ground behind it and past
-## each of its ends (so the house stands on the lot, not at the edge of the world), and the yard
-## in front of it. Lakes keep DRY_MARGIN from under it.
-const BACK_MIN: float = 2.5
-const BACK_MAX: float = 3.5
-const END_MIN: float = 2.0
-const END_MAX: float = 3.0
-const YARD_MIN: float = 6.4
-const YARD_MAX: float = 7.2
-const DRY_MARGIN: float = 0.2
 ## How far the siding over the framing (the skirt) stands proud of it, in real metres.
 const SKIRT_PROUD: float = 0.01
 ## The steps up to the door out (the floor stands about a metre over the dirt): a stoop level
@@ -68,11 +55,6 @@ const STEP_COLOR := Color(0.62, 0.61, 0.58)
 const SHADOW_CHECK_FRAMES: int = 10
 
 @export var crawlspace_path: NodePath = ^"../Crawlspace"
-@export var garden_path: NodePath = ^"../Garden"
-@export var terrain_path: NodePath = ^"../TerrainWorld"
-## Plans the house and lays the map out round it (above). Off: the house is built over the
-## crawlspace's region as the scene set it, with the plan fitted to it.
-@export var plan_the_map: bool = true
 ## Floor to ceiling, and the roof's pitch (rise over half the house's depth) and overhang.
 @export var wall_height: float = 2.4
 @export var roof_pitch: float = 0.4
@@ -109,9 +91,14 @@ var _frame: int = 0
 
 func _ready() -> void:
 	add_to_group(Atmosphere.ZONE_GROUP)
-	if plan_the_map:
-		_plan_map()
 	call_deferred("build")
+
+
+## Builds this plan (NeighborhoodPlanner hands each lot's house its plan and seed). Without one
+## the house rolls a plan of its own and fits it to the crawlspace's region.
+func use_plan(house_plan: HousePlan, seed_value: int) -> void:
+	plan = house_plan
+	_plan_seed = seed_value
 
 
 func _process(_delta: float) -> void:
@@ -124,69 +111,9 @@ func _process(_delta: float) -> void:
 	)
 
 
-## The plan's seed: the world's, so a saved world gets the same house; a scene run straight from
-## the editor never passes through the loading screen, so it rolls a fresh one.
+## A seed for a house with no plan handed to it: a scene run straight from the editor.
 func _roll_seed() -> int:
-	var terrain: Node = get_node_or_null(terrain_path)
-	var seed_value: int = (int(terrain.get("noise_seed")) if terrain != null else 0) * 31 + 17
-	if LoadingScreen.last_terrain_seed == 0:
-		seed_value += randi() % 1000000
-	return seed_value
-
-
-## Plans the house and lays the map out round it: the terrain's size, the crawlspace's region,
-## the garden's yard, where the lakes may not go and the bare soil under the house. Runs before
-## the others are ready.
-func _plan_map() -> void:
-	var terrain: OpenTerrain = get_node_or_null(terrain_path) as OpenTerrain
-	var crawlspace: CrawlspaceBuilder = get_node_or_null(crawlspace_path) as CrawlspaceBuilder
-	var garden: GardenBuilder = get_node_or_null(garden_path) as GardenBuilder
-	if terrain == null or crawlspace == null:
-		push_warning("[House] No terrain or crawlspace to plan the map round.")
-		return
-	_plan_seed = _roll_seed()
-	plan = HousePlan.generate(_plan_seed)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = _plan_seed + 5
-	var scale_value: float = crawlspace.structure_scale
-	var chunk: float = terrain.chunk_size
-	var yard: float = rng.randf_range(YARD_MIN, YARD_MAX)
-	var back: float = rng.randf_range(BACK_MIN, BACK_MAX)
-	var near_end: float = rng.randf_range(END_MIN, END_MAX)
-	var far_end: float = rng.randf_range(END_MIN, END_MAX)
-	terrain.chunks_x = ceili((back + plan.depth + yard) * scale_value / chunk)
-	terrain.chunks_z = ceili((near_end + plan.length + far_end) * scale_value / chunk)
-	var half := Vector2(terrain.chunks_x, terrain.chunks_z) * chunk * 0.5
-	var middle := Vector2(terrain.global_position.x, terrain.global_position.z)
-	var size := Vector2(plan.depth, plan.length) * scale_value
-	var back_x: float = middle.x - half.x + back * scale_value
-	var start_z: float = middle.y - half.y + near_end * scale_value
-	var house := Rect2(back_x, start_z, size.x, size.y)
-	crawlspace.region = house
-	crawlspace.floor_gap_near = house.position.y + plan.gap_along * scale_value
-	# Within the living room's stretch of the back wall, clear of its walls.
-	var living: Rect2 = plan.inner_rect(plan.living_rect()).grow(-0.2)
-	crawlspace.floor_gap_span = (
-		Vector2(living.position.y, living.end.y) * scale_value + Vector2.ONE * house.position.y
-	)
-	if garden != null:
-		# The garden is the whole lot, the house standing on it: beds, grass and trees go all
-		# round it.
-		garden.region = Rect2(middle - half, half * 2.0)
-		garden.house_footprint = house
-		var stairs: Rect2 = _stairs_rect(house, scale_value)
-		if stairs.has_area():
-			garden.keep_clear = [stairs.grow(0.2 * scale_value)]
-	terrain.dry_areas = [house.grow(DRY_MARGIN * scale_value)]
-	# Bare soil under the house: nothing green grows where the sun never reaches. The ground's
-	# material is this map's own copy, so the scene's stays as it was.
-	var ground: ShaderMaterial = terrain.terrain_material as ShaderMaterial
-	if ground != null:
-		ground = ground.duplicate() as ShaderMaterial
-		ground.set_shader_parameter(
-			"bare_rect", Vector4(house.position.x, house.position.y, house.end.x, house.end.y)
-		)
-		terrain.terrain_material = ground
+	return randi() % 1000000
 
 
 func build() -> void:
@@ -362,59 +289,56 @@ func _wall_piece(
 	_collider(parent, "WallCollider", full, middle)
 
 
-## Where the steps to the door out stand (world x/z), the most of them there can be.
-func _stairs_rect(house: Rect2, scale_value: float) -> Rect2:
-	var door: Dictionary = _door_opening()
-	if door.is_empty():
-		return Rect2()
-	var half_width: float = (float(door["width"]) * 0.5 + STEP_SIDE) * scale_value
-	var reach: float = (STOOP + STEP_RUN * (STEPS_MAX - 1)) * scale_value
-	var along: float = house.position.y + float(door["along"]) * scale_value
-	return Rect2(house.end.x, along - half_width, reach, half_width * 2.0)
+## Where the steps to each door out stand (world x/z), the most of them there can be: out from
+## the garden wall (3) or from the street's (2).
+static func stairs_rects(house_plan: HousePlan, house: Rect2, scale_value: float) -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for opening: Dictionary in house_plan.openings:
+		var wall: int = opening["wall"]
+		if not opening["door"] or wall < 2:
+			continue
+		var half_width: float = (float(opening["width"]) * 0.5 + STEP_SIDE) * scale_value
+		var reach: float = (STOOP + STEP_RUN * (STEPS_MAX - 1)) * scale_value
+		var along: float = house.position.y + float(opening["along"]) * scale_value
+		var low_x: float = house.end.x if wall == 3 else house.position.x - reach
+		rects.append(Rect2(low_x, along - half_width, reach, half_width * 2.0))
+	return rects
 
 
-## The plan's door out (it is in the garden wall), or {} with none.
-func _door_opening() -> Dictionary:
-	for opening: Dictionary in plan.openings:
-		if opening["door"] and int(opening["wall"]) == 3:
-			return opening
-	return {}
-
-
-## Steps up to the door out: a stoop level with the floor and steps down to the ground in
-## front of it, as many as the height takes, each one solid down into the dirt.
+## Steps up to each door out: a stoop level with the floor and steps down to the ground in front
+## of it, as many as the height takes, each one solid down into the dirt.
 func _build_stairs() -> void:
-	var door: Dictionary = _door_opening()
-	if door.is_empty():
-		return
 	var stairs := Node3D.new()
 	stairs.name = "Stairs"
 	add_child(stairs)
 	var terrain: Node = get_node_or_null(_crawlspace.terrain_path)
-	var footprint: Rect2 = _stairs_rect(_rect, _s)
-	var ground: float = _floor_y
-	if terrain != null and terrain.has_method("get_surface_height_at"):
-		for share: float in [0.3, 0.6, 1.0]:
-			var at := Vector3(
-				footprint.position.x + footprint.size.x * share, 0.0, footprint.get_center().y
-			)
-			ground = minf(ground, float(terrain.call("get_surface_height_at", at)))
-	var height: float = _floor_y - ground
-	var steps: int = clampi(ceili(height / (STEP_RISE * _s)), 1, STEPS_MAX)
-	var rise: float = height / steps
-	var bottom: float = ground - 0.3 * _s
 	var concrete: StandardMaterial3D = _material(STEP_COLOR)
-	# From the stoop down: each step is a block from under the dirt up to its tread, reaching out
-	# from the wall to its nose, so the stack is solid and each nose stands proud of the next.
-	for index: int in steps:
-		var top: float = _floor_y - index * rise
-		var reach: float = (STOOP + STEP_RUN * index) * _s
-		var size := Vector3(reach, top - bottom, footprint.size.y)
-		var center := Vector3(
-			footprint.position.x + reach * 0.5, (top + bottom) * 0.5, footprint.get_center().y
-		)
-		_mesh_box(stairs, "Step", size, center, concrete)
-		_collider(stairs, "StepCollider", size, center)
+	for footprint: Rect2 in stairs_rects(plan, _rect, _s):
+		# Out from the wall it stands against: +x from the garden wall, -x from the street's.
+		var outward: float = 1.0 if footprint.position.x >= _rect.end.x - 0.01 else -1.0
+		var wall_x: float = _rect.end.x if outward > 0.0 else _rect.position.x
+		var ground: float = _floor_y
+		if terrain != null and terrain.has_method("get_surface_height_at"):
+			for share: float in [0.3, 0.6, 1.0]:
+				var at := Vector3(
+					wall_x + outward * footprint.size.x * share, 0.0, footprint.get_center().y
+				)
+				ground = minf(ground, float(terrain.call("get_surface_height_at", at)))
+		var height: float = _floor_y - ground
+		var steps: int = clampi(ceili(height / (STEP_RISE * _s)), 1, STEPS_MAX)
+		var rise: float = height / steps
+		var bottom: float = ground - 0.3 * _s
+		# From the stoop down: each step is a block from under the dirt up to its tread, reaching
+		# out from the wall to its nose, so the stack is solid and each nose stands proud.
+		for index: int in steps:
+			var top: float = _floor_y - index * rise
+			var reach: float = (STOOP + STEP_RUN * index) * _s
+			var size := Vector3(reach, top - bottom, footprint.size.y)
+			var center := Vector3(
+				wall_x + outward * reach * 0.5, (top + bottom) * 0.5, footprint.get_center().y
+			)
+			_mesh_box(stairs, "Step", size, center, concrete)
+			_collider(stairs, "StepCollider", size, center)
 
 
 ## Siding down over the framing on every side: from the top of the foundation wall (under its

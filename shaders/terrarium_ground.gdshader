@@ -17,6 +17,9 @@ uniform float moss_coverage : hint_range(0.0, 1.0) = 0.55;
 // Bare ground (no moss) inside this world rectangle: min x, min z, max x, max z. The backyard's
 // crawlspace, where nothing grows under the house. Empty (zero size) leaves the moss everywhere.
 uniform vec4 bare_rect = vec4(0.0);
+// And as many more as a street of houses has (the first bare_rect_count of them).
+uniform vec4 bare_rects[8];
+uniform int bare_rect_count = 0;
 // Surface normal Y below which the ground turns to rock (steep faces), with a soft edge.
 uniform float rock_slope_start : hint_range(0.0, 1.0) = 0.45;
 uniform float rock_slope_end : hint_range(0.0, 1.0) = 0.7;
@@ -88,6 +91,10 @@ void fragment() {
 	vec3 moss_shade = mix(moss_color.rgb, moss_bright_color.rgb, fbm(ground / (soil_grain_size * 2.0)));
 	vec2 inside = step(bare_rect.xy, ground) * step(ground, bare_rect.zw);
 	float bare = inside.x * inside.y;
+	for (int index = 0; index < bare_rect_count; index++) {
+		vec2 within = step(bare_rects[index].xy, ground) * step(ground, bare_rects[index].zw);
+		bare = max(bare, within.x * within.y);
+	}
 	moss *= 1.0 - bare;
 	vec3 base = mix(soil, moss_shade, moss);
 

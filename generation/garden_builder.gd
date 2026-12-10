@@ -44,6 +44,8 @@ const GROUND_PROBE: float = 0.5
 const PLANT_CLEAR_MARGIN: float = 1.0
 ## How far inside the edge of the dirt the chain-link stands, in real metres.
 const FENCE_INSET: float = 0.5
+## The gate in a backyard's fence on a street of lots, in real metres.
+const GATE_WIDTH: float = 1.0
 ## A backyard tree's canopy balls: how far from the top of the trunk each sits at most
 ## (sideways), and their largest radius, in real metres. Together, how far a tree reaches.
 const CANOPY_SPREAD: float = 1.6
@@ -156,6 +158,13 @@ const TUFT_AREA: float = 512.0 * 512.0
 var house_footprint: Rect2 = Rect2()
 ## Ground nothing is planted on (world x/z): the house's steps. Beds, grass and trees keep off.
 var keep_clear: Array[Rect2] = []
+## On a street of lots (NeighborhoodPlanner): the fenced backyard behind the house, world x/z
+## (the fence runs round it from the house's sides, with a gate, only as tall as the fence, so
+## the street and the other lots can be reached); whether this is the home lot (its garden is
+## the map's: the bounds, the sky, a game's start, Burrow's beds); and its fuel's name.
+var backyard: Rect2 = Rect2()
+var home: bool = true
+var fuel_label: String = "garden"
 var _terrain: OpenTerrain
 var _center: Vector3
 var _half: Vector3
@@ -188,9 +197,10 @@ var _burnt: Array = []
 
 
 func _ready() -> void:
-	add_to_group("map_ceiling")
-	add_to_group("map_bounds")
-	add_to_group("garden")
+	if home:
+		add_to_group("map_ceiling")
+		add_to_group("map_bounds")
+		add_to_group("garden")
 	add_to_group(FireSystem.FUEL_GROUP)
 	_lay_lawn()
 	_fill_beds()
@@ -1426,7 +1436,7 @@ func _file_fuel() -> void:
 
 
 func fuel_name() -> String:
-	return "garden"
+	return fuel_label
 
 
 func is_fuel_ready() -> bool:
@@ -1560,21 +1570,11 @@ func _build_fence() -> void:
 	add_child(fence)
 	var height: float = 1.2 * _s
 	var post_radius: float = 0.03 * _s
-	var yard: AABB = _fence_box()
-	var corners: Array[Vector3] = [
-		Vector3(yard.position.x, 0.0, yard.position.z),
-		Vector3(yard.end.x, 0.0, yard.position.z),
-		Vector3(yard.end.x, 0.0, yard.end.z),
-		Vector3(yard.position.x, 0.0, yard.end.z),
-	]
 	var barrier_top: float = get_ceiling_y() + 2.0 * _s
-	# The runs go round -z, +x, +z, -x; none along the house when the yard meets it.
-	var run_walls: Array[int] = [0, 3, 1, 2]
-	for run: int in corners.size():
-		if run_walls[run] == house_wall and not _fences_the_lot():
-			continue
-		var from: Vector3 = corners[run]
-		var to: Vector3 = corners[(run + 1) % corners.size()]
+	var runs: Array = _fence_runs()
+	for run: int in runs.size():
+		var from: Vector3 = runs[run][0]
+		var to: Vector3 = runs[run][1]
 		var along: Vector3 = to - from
 		var span: float = along.length()
 		var direction: Vector3 = along / span
@@ -1638,13 +1638,65 @@ func _build_fence() -> void:
 		var shape := CollisionShape3D.new()
 		var box := BoxShape3D.new()
 		var bottom: float = ground_y - 2.0 * _s
-		box.size = Vector3(span + post_radius * 2.0, barrier_top - bottom, post_radius * 2.0)
+		# Round a backyard on a street, only as tall as the fence: the rest of the street is open.
+		var top: float = ground_y + height * 1.05 if backyard.has_area() else barrier_top
+		box.size = Vector3(span + post_radius * 2.0, top - bottom, post_radius * 2.0)
 		shape.shape = box
 		barrier.add_child(shape)
-		barrier.position = Vector3(mid.x, (barrier_top + bottom) * 0.5, mid.z)
+		barrier.position = Vector3(mid.x, (top + bottom) * 0.5, mid.z)
 		barrier.rotation = Vector3(0.0, yaw + PI * 0.5, 0.0)
 		fence.add_child(barrier)
 	_terrain.edit_bounds = get_play_bounds()
+
+
+## The fence's runs ([from, to], world x/z on y 0): round the fence box (none along the house
+## when the yard meets it), or round a backyard: its two sides and back, and across its front
+## from each side to the house's wall, with a gate in one of those.
+func _fence_runs() -> Array:
+	var runs: Array = []
+	var yard: AABB = _fence_box()
+	var low := Vector2(yard.position.x, yard.position.z)
+	var high := Vector2(yard.end.x, yard.end.z)
+	if backyard.has_area():
+		runs.append([Vector3(low.x, 0.0, low.y), Vector3(high.x, 0.0, low.y)])
+		runs.append([Vector3(high.x, 0.0, low.y), Vector3(high.x, 0.0, high.y)])
+		runs.append([Vector3(high.x, 0.0, high.y), Vector3(low.x, 0.0, high.y)])
+		var fronts: Array = [
+			[Vector3(low.x, 0.0, high.y), Vector3(low.x, 0.0, house_footprint.end.y)],
+			[Vector3(low.x, 0.0, house_footprint.position.y), Vector3(low.x, 0.0, low.y)],
+		]
+		var gate_rng := RandomNumberGenerator.new()
+		gate_rng.seed = _seed_value + 9
+		var gated: int = gate_rng.randi_range(0, 1)
+		for index: int in 2:
+			var from: Vector3 = fronts[index][0]
+			var to: Vector3 = fronts[index][1]
+			var span: float = from.distance_to(to)
+			if index != gated:
+				runs.append([from, to])
+				continue
+			# The gate in its middle, or the whole stretch open where it is too short for posts.
+			var gate: float = GATE_WIDTH * _s
+			if span < gate + 0.6 * _s:
+				continue
+			var middle: Vector3 = (from + to) * 0.5
+			var way: Vector3 = (to - from) / span
+			runs.append([from, middle - way * gate * 0.5])
+			runs.append([middle + way * gate * 0.5, to])
+		return runs
+	var corners: Array[Vector3] = [
+		Vector3(low.x, 0.0, low.y),
+		Vector3(high.x, 0.0, low.y),
+		Vector3(high.x, 0.0, high.y),
+		Vector3(low.x, 0.0, high.y),
+	]
+	# The runs go round -z, +x, +z, -x; none along the house when the yard meets it.
+	var run_walls: Array[int] = [0, 3, 1, 2]
+	for run: int in corners.size():
+		if run_walls[run] == house_wall and not _fences_the_lot():
+			continue
+		runs.append([corners[run], corners[(run + 1) % corners.size()]])
+	return runs
 
 
 ## The yard: open ground under the sky (MapInfo.open_area).
@@ -1687,6 +1739,11 @@ func _pick_open_side() -> Rect2:
 ## behind and beside the house all inside it.
 func _fence_box() -> AABB:
 	var box: AABB = get_play_bounds()
+	if backyard.has_area():
+		return AABB(
+			Vector3(backyard.position.x, box.position.y, backyard.position.y),
+			Vector3(backyard.size.x, box.size.y, backyard.size.y)
+		)
 	if not _fences_the_lot():
 		return box
 	if _surrounds_house():
@@ -1798,8 +1855,11 @@ func _build_trees() -> void:
 func _tree_spots() -> Array[Vector3]:
 	var fence: AABB = _fence_box()
 	var yard := Rect2(fence.position.x, fence.position.z, fence.size.x, fence.size.z)
-	# Round a whole lot, trees grow inside its fence, clear of it, of the house and of the beds.
+	# Round a whole lot, trees grow inside its fence, clear of it, of the house and of the beds;
+	# on a street of lots anywhere on the lot, front yard and all.
 	var lot: Rect2 = yard.grow(-TREE_FENCE_CLEAR * _s)
+	if backyard.has_area():
+		lot = region.grow(-(FENCE_INSET + TREE_FENCE_CLEAR) * _s)
 	var spots: Array[Vector3] = []
 	var count: int = _rng.randi_range(TREE_COUNT_MIN, TREE_COUNT_MAX)
 	var tries: int = 0

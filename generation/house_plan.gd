@@ -57,6 +57,11 @@ const KITCHEN_WINDOW := Vector3(0.9, 1.05, 0.9)
 const CORNER_CLEAR: float = 0.2
 ## Furniture keeps this clear in front of a doorway, on both sides of it.
 const DOOR_CLEAR: float = 0.9
+## The front door may stand this much further from the inside wall at most; the table keeps
+## this far from the kitchen's corner and from the front door's clearing.
+const FRONT_DOOR_SLIDE: float = 0.4
+const TABLE_CORNER_CLEAR: float = 0.3
+const TABLE_DOOR_CLEAR: float = 0.4
 ## The terrarium's table: its length (along the back wall) and depth, and its gap from the wall.
 const TABLE := Vector2(1.8, 0.9)
 const TABLE_FROM_WALL: float = 0.25
@@ -290,9 +295,11 @@ func _lay_out(
 	_lay_out_living(rng, back_depth, front_x, living_length)
 
 
-## The living room's openings and the terrarium's table: the door out and windows along the
-## garden wall (the door in one of three stretches of it, a window in each of the others
-## mostly), a window in the end wall, one over the kitchen, and the table against the back wall.
+## The living room's openings and the terrarium's table: the door out to the garden and windows
+## along the garden wall (the door in one of three stretches of it, a window in each of the
+## others mostly), a window in the end wall, one over the kitchen, the front door in the back
+## wall (the street's side) near the inside wall, and the table against the back wall between
+## the kitchen's corner and the front door.
 func _lay_out_living(
 	rng: RandomNumberGenerator, back_depth: float, front_x: float, living_length: float
 ) -> void:
@@ -311,9 +318,20 @@ func _lay_out_living(
 	if rng.randf() < 0.7:
 		_add_opening(0, (front_x + depth) * 0.5, LIVING_WINDOW, false)
 	_add_opening(0, back_depth * 0.5, KITCHEN_WINDOW, false)
-	# The table, clear of the kitchen's corner, and the gap in the floor just past its end.
+	var front_door: float = (
+		living_length
+		- PARTITION * 0.5
+		- CORNER_CLEAR
+		- DOOR.x * 0.5
+		- rng.randf_range(0.0, FRONT_DOOR_SLIDE)
+	)
+	_add_opening(2, front_door, Vector3(DOOR.x, 0.0, DOOR.y), true)
+	# The table, between the kitchen's corner and the front door, and the gap in the floor just
+	# past its end.
 	var half: float = TABLE.x * 0.5
-	var middle_z: float = rng.randf_range(WALL + 1.1 + half, living_length - PARTITION - 0.3 - half)
+	var lowest: float = WALL + TABLE_CORNER_CLEAR + half
+	var highest: float = maxf(front_door - DOOR.x * 0.5 - TABLE_DOOR_CLEAR - half, lowest)
+	var middle_z: float = rng.randf_range(lowest, highest)
 	table = Rect2(WALL + TABLE_FROM_WALL, middle_z - half, TABLE.y, TABLE.x)
 	gap_along = table.end.y + 0.4 if middle_z < living_length * 0.5 else table.position.y - 0.4
 
