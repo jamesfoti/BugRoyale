@@ -19,8 +19,9 @@ extends Node3D
 ## glass. The inside of the house is a lighting zone (Atmosphere.ZONE_GROUP).
 ##
 ## Every size is a real-world metre, built at the crawlspace's structure scale. Walls, ceiling,
-## glass, roof and furniture collide on MapInfo.STRUCTURE_LAYER: bugs bump into them and climb
-## them, and ground probes look through to the dirt.
+## roof, steps, the table and the furniture are the terrain's own solids (TerrainStructures), so
+## they dig like the ground; the glass and trim are meshes on MapInfo.STRUCTURE_LAYER. Bugs
+## climb both, and ground probes look past both to the dirt.
 
 const SIDING_COLOR := Color(0.82, 0.8, 0.74)
 const PAINT_COLOR := Color(0.86, 0.83, 0.76)
@@ -227,7 +228,6 @@ func build() -> void:
 	_build_lights()
 	if terrarium:
 		_build_terrarium()
-	_build_furniture()
 	print(
 		(
 			(
@@ -320,6 +320,9 @@ func _raise_structure() -> void:
 	solids.append_array(_stair_solids(terrain))
 	solids.append_array(_partition_solids(terrain))
 	solids.append_array(_roof_solids(terrain))
+	if terrarium:
+		solids.append_array(_table_solids(terrain))
+	solids.append_array(_furniture_solids(terrain))
 	var roof: Dictionary = _roof_shape()
 	var ridge: float = float(roof["eave_y"]) + float(roof["rise"]) + ROOF_THICKNESS * _s * 2.0
 	TerrainStructures.make_room_above(
@@ -735,30 +738,29 @@ func _build_lights() -> void:
 		lights.add_child(shade)
 
 
-## The plan's furniture, clear of the table and of the rotted gap in the floor.
-func _build_furniture() -> void:
+## The plan's furniture as the terrain's own solids, so it digs like the ground: clear of the
+## table and of the rotted gap in the floor.
+func _furniture_solids(terrain: OpenTerrain) -> Array[Dictionary]:
 	var keep_clear: Array[Rect2] = []
 	var gap: Rect2 = _crawlspace.get_floor_gap()
 	if gap.has_area():
 		keep_clear.append(Rect2((gap.position - _rect.position) / _s, gap.size / _s).grow(0.3))
 	plan.furnish(_plan_seed + 11, keep_clear)
-	var furniture := Node3D.new()
-	furniture.name = "Furniture"
-	add_child(furniture)
+	var lap: float = TerrainStructures.overlap(terrain)
+	var solids: Array[Dictionary] = []
 	for piece: Dictionary in plan.furniture:
 		var placement := InteriorRoomFurniture.Placement.new()
 		placement.furniture_type = piece["type"]
 		placement.position = _world(piece["at"])
 		placement.rotation_y = piece["yaw"]
-		var body: StaticBody3D = InteriorFurnitureBuilder.build(placement, _s)
-		body.collision_layer = MapInfo.STRUCTURE_LAYER
-		body.collision_mask = 0
-		furniture.add_child(body)
+		solids.append_array(InteriorFurnitureBuilder.solids(placement, _s, lap))
+	return solids
 
 
-## The table against the living room's back wall (the one opposite the garden) and the
-## terrarium on it. The table stands clear of the rotted gap in the floor.
-func _build_terrarium() -> void:
+## The table against the living room's back wall (the one opposite the garden), where the
+## terrarium stands: its top's middle on the floor (world). It stands clear of the rotted gap in
+## the floor; plan.table is set to where it stands.
+func _table_center() -> Vector3:
 	var inside: AABB = get_inside()
 	var top_size := Vector3(HousePlan.TABLE.y, 0.04, HousePlan.TABLE.x) * _s
 	var center: Vector3 = _world(plan.table.get_center())
@@ -785,26 +787,46 @@ func _build_terrarium() -> void:
 		),
 		Vector2(HousePlan.TABLE.y, HousePlan.TABLE.x)
 	)
+	return center
+
+
+## The table as the terrain's own wood: the top, and a leg under each corner flush with the
+## top's edge (so a bug climbing a leg comes straight up onto the top), reaching up into it and
+## down into the floor.
+func _table_solids(terrain: OpenTerrain) -> Array[Dictionary]:
+	var center: Vector3 = _table_center()
+	var lap: float = TerrainStructures.overlap(terrain)
+	var top_size := Vector3(HousePlan.TABLE.y, 0.04, HousePlan.TABLE.x) * _s
 	var top_y: float = _floor_y + table_height * _s
-	var table := Node3D.new()
-	table.name = "Table"
-	add_child(table)
-	var wood: StandardMaterial3D = _material(TABLE_COLOR)
-	var top_center := Vector3(center.x, top_y - top_size.y * 0.5, center.z)
-	_mesh_box(table, "Top", top_size, top_center, wood)
-	_collider(table, "TopCollider", top_size, top_center)
+	var solids: Array[Dictionary] = [
+		TerrainStructures.box(
+			top_size,
+			Vector3(center.x, top_y - top_size.y * 0.5, center.z),
+			TerrainMaterials.Kind.WOOD,
+			TABLE_COLOR
+		)
+	]
 	var leg: float = 0.05 * _s
-	var leg_height: float = table_height * _s - top_size.y
+	var low: float = _floor_y - lap
+	var high: float = top_y - top_size.y + lap
 	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-		# Flush with the top's edge, so a bug climbing a leg comes straight up onto the top.
 		var at := Vector3(
 			center.x + corner.x * (top_size.x * 0.5 - leg * 0.5),
-			_floor_y + leg_height * 0.5,
+			(low + high) * 0.5,
 			center.z + corner.y * (top_size.z * 0.5 - leg * 0.5)
 		)
-		var size := Vector3(leg, leg_height, leg)
-		_mesh_box(table, "Leg", size, at, wood)
-		_collider(table, "LegCollider", size, at)
+		solids.append(
+			TerrainStructures.box(
+				Vector3(leg, high - low, leg), at, TerrainMaterials.Kind.WOOD, TABLE_COLOR
+			)
+		)
+	return solids
+
+
+## The terrarium on the table (the table itself is the terrain's, _table_solids).
+func _build_terrarium() -> void:
+	var center: Vector3 = _table_center()
+	var top_y: float = _floor_y + table_height * _s
 	var grid: TerrariumBudget.GridConfig = TerrariumBudget.derive_grid_from_chunks(
 		terrarium_chunks, terrarium_chunk_size, 1.0
 	)

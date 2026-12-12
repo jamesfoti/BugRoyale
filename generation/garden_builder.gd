@@ -36,6 +36,10 @@ const CANOPY_COLORS: Array[Color] = [
 	Color(0.25, 0.48, 0.2), Color(0.32, 0.56, 0.24), Color(0.2, 0.42, 0.18)
 ]
 const FENCE_COLOR := Color(0.55, 0.57, 0.58)
+## The fence, in real metres: its height, its posts' radius and how far apart they stand.
+const FENCE_HEIGHT: float = 1.2
+const FENCE_POST_RADIUS: float = 0.03
+const FENCE_POST_SPACING: float = 3.0
 ## Chain-link fabric: diamonds of wire, cut out between them. See shaders/chain_link.gdshader.
 const CHAIN_LINK_SHADER: Shader = preload("res://shaders/chain_link.gdshader")
 ## Metres under a plant's base that must be solid ground for it to stand (grass is not
@@ -184,6 +188,8 @@ var _built: bool = false
 var _beds: Array[Dictionary] = []
 var _seed_value: int = 0
 var _laid_out: bool = false
+## The highest fence post's head (world y), once _fence_solids has run.
+var _fence_top: float = -INF
 ## The open ground a game starts on (get_open_rect), picked once.
 var _open_rect: Rect2 = Rect2()
 ## Every plant and grass tuft as fuel for fire (FireSystem): keyed Vector2i(drawn, instance).
@@ -293,6 +299,11 @@ func _fill_beds() -> void:
 			)
 		)
 	solids.append_array(footings)
+	solids.append_array(_fence_solids())
+	# The posts stand taller than the room a map keeps over its surface.
+	TerrainStructures.make_room_above(
+		terrain, _fence_top - terrain.get_surface_datum_y() + TerrainStructures.overlap(terrain)
+	)
 	# Added to what is there: the house's crawlspace may share the terrain.
 	terrain.solids = terrain.solids + solids
 
@@ -1445,90 +1456,50 @@ func _build_house() -> void:
 	)
 
 
-## Chain-link around the whole yard, a little inside the edge of the dirt: posts, a top rail, a
-## tension wire and the diamond fabric, plus an invisible barrier up to the sky so nothing walks,
-## climbs or flies out over the lawn beyond. Bugs bump into it but cannot climb it.
+## Chain-link around the whole yard, a little inside the edge of the dirt: posts and a top rail
+## (the terrain's own, _fence_solids), and between each two posts a bay of diamond fabric with a
+## tension wire along its foot, which a pickaxe breaks out (FencePanel); plus an invisible
+## barrier up to the sky so nothing walks, climbs or flies out over the lawn beyond. Bugs bump
+## into the barrier but cannot climb it; the pickaxe's aim looks through it (map_barrier).
 func _build_fence() -> void:
 	var fence := Node3D.new()
 	fence.name = "Fence"
 	add_child(fence)
-	var height: float = 1.2 * _s
-	var post_radius: float = 0.03 * _s
-	var yard: AABB = _fence_box()
-	var corners: Array[Vector3] = [
-		Vector3(yard.position.x, 0.0, yard.position.z),
-		Vector3(yard.end.x, 0.0, yard.position.z),
-		Vector3(yard.end.x, 0.0, yard.end.z),
-		Vector3(yard.position.x, 0.0, yard.end.z),
-	]
+	var height: float = FENCE_HEIGHT * _s
+	var post_radius: float = FENCE_POST_RADIUS * _s
 	var barrier_top: float = get_ceiling_y() + 2.0 * _s
-	# The runs go round -z, +x, +z, -x; none along the house when the yard meets it.
-	var run_walls: Array[int] = [0, 3, 1, 2]
-	for run: int in corners.size():
-		if run_walls[run] == house_wall and not _fences_the_lot():
-			continue
-		var from: Vector3 = corners[run]
-		var to: Vector3 = corners[(run + 1) % corners.size()]
-		var along: Vector3 = to - from
-		var span: float = along.length()
-		var direction: Vector3 = along / span
-		var posts: int = maxi(int(span / (3.0 * _s)), 1)
-		# The last post of this run is the first of the next.
-		for index: int in posts:
-			var at: Vector3 = from + direction * span * float(index) / float(posts)
-			var post_ground: float = _dirt_height(at) - 0.1 * _s
-			_cylinder(
-				fence,
-				"Post",
-				post_radius,
-				height + 0.3 * _s,
-				Vector3(at.x, post_ground + height * 0.5, at.z),
-				Vector3.ZERO,
-				_material(FENCE_COLOR, 0.5)
-			)
-		var mid: Vector3 = (from + to) * 0.5
-		var ground_y: float = (
-			minf(minf(_dirt_height(from), _dirt_height(to)), _dirt_height(mid)) - 0.1 * _s
-		)
+	var wire: Material = _material(FENCE_COLOR, 0.5)
+	for run: Dictionary in _fence_runs():
+		var direction: Vector3 = run["direction"]
 		var yaw: float = atan2(direction.x, direction.z)
-		_cylinder(
-			fence,
-			"Rail",
-			post_radius * 0.6,
-			span,
-			Vector3(mid.x, ground_y + height, mid.z),
-			Vector3(PI * 0.5, yaw, 0.0),
-			_material(FENCE_COLOR, 0.5)
-		)
-		_cylinder(
-			fence,
-			"TensionWire",
-			post_radius * 0.3,
-			span,
-			Vector3(mid.x, ground_y + 0.05 * _s, mid.z),
-			Vector3(PI * 0.5, yaw, 0.0),
-			_material(FENCE_COLOR, 0.5)
-		)
-		var sheet := MeshInstance3D.new()
-		sheet.name = "Fabric"
-		var quad := QuadMesh.new()
-		quad.size = Vector2(span, height)
-		sheet.mesh = quad
+		var posts: Array = run["posts"]
+		var bay: float = float(run["span"]) / float(posts.size())
 		var fabric := ShaderMaterial.new()
 		fabric.shader = CHAIN_LINK_SHADER
-		fabric.set_shader_parameter("sheet_size", Vector2(span, height))
+		fabric.set_shader_parameter("sheet_size", Vector2(bay, height))
 		fabric.set_shader_parameter("mesh_pitch", 0.05 * _s)
 		fabric.set_shader_parameter("wire_width", 0.0035 * _s)
 		fabric.set_shader_parameter("wire_color", FENCE_COLOR)
-		sheet.material_override = fabric
-		sheet.position = Vector3(mid.x, ground_y + height * 0.5, mid.z)
-		sheet.rotation = Vector3(0.0, yaw + PI * 0.5, 0.0)
-		fence.add_child(sheet)
+		for index: int in posts.size():
+			var from: Vector3 = posts[index]
+			var to: Vector3 = from + direction * bay
+			var middle: Vector3 = (from + to) * 0.5
+			var foot: float = (
+				minf(minf(_dirt_height(from), _dirt_height(to)), _dirt_height(middle)) - 0.1 * _s
+			)
+			var panel: FencePanel = FencePanel.create(bay, height, fabric, wire, post_radius * 0.3)
+			panel.position = Vector3(middle.x, foot, middle.z)
+			panel.rotation = Vector3(0.0, yaw + PI * 0.5, 0.0)
+			fence.add_child(panel)
 		# The barrier: fence-thick, reaching from under the dirt to above the sky cap.
+		var span: float = run["span"]
+		var mid: Vector3 = run["middle"]
+		var ground_y: float = run["ground_y"]
 		var barrier := StaticBody3D.new()
-		barrier.name = "Barrier%d" % (run + 1)
+		barrier.name = "Barrier%d" % (int(run["index"]) + 1)
 		barrier.collision_layer = MapInfo.STRUCTURE_LAYER
 		barrier.collision_mask = 0
+		barrier.add_to_group(TerrainBrush.SEE_THROUGH_GROUP)
 		var shape := CollisionShape3D.new()
 		var box := BoxShape3D.new()
 		var bottom: float = ground_y - 2.0 * _s
@@ -1539,6 +1510,101 @@ func _build_fence() -> void:
 		barrier.rotation = Vector3(0.0, yaw + PI * 0.5, 0.0)
 		fence.add_child(barrier)
 	_terrain.edit_bounds = get_play_bounds()
+
+
+## The fence's runs round the yard (-z, +x, +z, -x; none along the house when the yard meets
+## it): {index, from, to, direction, span, middle, ground_y (the lowest dirt under its ends and
+## middle, a little under), posts (where each stands on the run's line; the last post of a run
+## is the first of the next)}.
+func _fence_runs() -> Array[Dictionary]:
+	var runs: Array[Dictionary] = []
+	var yard: AABB = _fence_box()
+	var corners: Array[Vector3] = [
+		Vector3(yard.position.x, 0.0, yard.position.z),
+		Vector3(yard.end.x, 0.0, yard.position.z),
+		Vector3(yard.end.x, 0.0, yard.end.z),
+		Vector3(yard.position.x, 0.0, yard.end.z),
+	]
+	var run_walls: Array[int] = [0, 3, 1, 2]
+	for run: int in corners.size():
+		if run_walls[run] == house_wall and not _fences_the_lot():
+			continue
+		var from: Vector3 = corners[run]
+		var to: Vector3 = corners[(run + 1) % corners.size()]
+		var along: Vector3 = to - from
+		var span: float = along.length()
+		var direction: Vector3 = along / span
+		var count: int = maxi(int(span / (FENCE_POST_SPACING * _s)), 1)
+		var posts: Array[Vector3] = []
+		for index: int in count:
+			posts.append(from + direction * span * float(index) / float(count))
+		var mid: Vector3 = (from + to) * 0.5
+		(
+			runs
+			. append(
+				{
+					"index": run,
+					"from": from,
+					"to": to,
+					"direction": direction,
+					"span": span,
+					"middle": mid,
+					"ground_y":
+					minf(minf(_dirt_height(from), _dirt_height(to)), _dirt_height(mid)) - 0.1 * _s,
+					"posts": posts,
+				}
+			)
+		)
+	return runs
+
+
+## The fence's posts and top rail as the terrain's own galvanised steel, so they dig like the
+## ground: a round post at every bay's end, set a little into the dirt, and a rail along each
+## run through the posts' heads. Registered with the beds, before the terrain's first build;
+## _fence_top is the highest post's head.
+func _fence_solids() -> Array[Dictionary]:
+	var solids: Array[Dictionary] = []
+	var height: float = FENCE_HEIGHT * _s
+	var post_radius: float = FENCE_POST_RADIUS * _s
+	var rail: float = post_radius * 0.6
+	var tint: Color = FENCE_COLOR
+	tint.a = 0.0
+	_fence_top = -INF
+	for run: Dictionary in _fence_runs():
+		for at: Vector3 in run["posts"]:
+			var post_ground: float = _dirt_height(at) - 0.1 * _s
+			_fence_top = maxf(_fence_top, post_ground + height + 0.15 * _s)
+			(
+				solids
+				. append(
+					{
+						"center": Vector3(at.x, post_ground - 0.15 * _s, at.z),
+						# A stadium's half length takes in its round ends: as long as it is
+						# wide, it is round.
+						"half_length": post_radius,
+						"radius": post_radius,
+						"height": height + 0.3 * _s,
+						"material": TerrainMaterials.Kind.SHEET_METAL,
+						"tint": tint,
+					}
+				)
+			)
+		var direction: Vector3 = run["direction"]
+		var along_x: bool = absf(direction.x) > absf(direction.z)
+		var span: float = run["span"]
+		solids.append(
+			TerrainStructures.box(
+				(
+					Vector3(span, rail * 2.0, rail * 2.0)
+					if along_x
+					else Vector3(rail * 2.0, rail * 2.0, span)
+				),
+				(run["middle"] as Vector3) + Vector3.UP * (float(run["ground_y"]) + height),
+				TerrainMaterials.Kind.SHEET_METAL,
+				FENCE_COLOR
+			)
+		)
+	return solids
 
 
 ## The yard: open ground under the sky (MapInfo.open_area).

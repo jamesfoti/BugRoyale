@@ -55,11 +55,16 @@ Play
   through them, hollow stadium walls), each with a building material and a tint. The house's
   walls (siding over drywall, the windows and doors cut through, wooden doors), inside walls,
   ceiling, gable roof of shingles, skirt and concrete steps; the crawlspace's subfloor,
-  joists, beams, posts, piers and foundation walls; and the beds' sheet-metal walls all dig
-  with the pickaxe. A dig takes out the structure's own material (wood, concrete, brick,
-  drywall, shingles, sheet metal: new kinds in the inventory, placeable like the rest), and
-  the harder ones give up less of a stroke (`TerrainMaterials.dig_share`). Thin things stay
-  objects: window glass and trim, vent screens, the fence, furniture, ducts and pipes. The map
+  joists, beams, posts, piers and foundation walls; the beds' sheet-metal walls; the
+  furniture and the terrarium's table (`InteriorFurnitureBuilder.solids`); and the fence's
+  posts and top rail all dig with the pickaxe. A dig takes out the structure's own material
+  (wood, concrete, brick, drywall, shingles, sheet metal, fabric, porcelain: new kinds in the
+  inventory, placeable like the rest), and the harder ones dig at a slower stroke rate
+  (`TerrainMaterials.dig_share`). What a pickaxe meets that is not the terrain but has
+  `pickaxe_strike` breaks instead: a pipe cracks and bursts as if shot, then breaks away
+  (`UtilityPipe`), and a bay of the fence's chain-link breaks out (`FencePanel`); the aim
+  looks through the fence's invisible barrier. Still plain objects: window glass and trim,
+  vent screens, ducts, the crawlspace's debris and mushrooms, and the trellises. The map
   is made tall enough for the roof (`make_room_above`); only the chunks a structure passes
   through stand over the ground's band, so the air in the rooms and the sky cost nothing
   until a bug is near. Nothing falls yet: dig out every pier and the house stays up.

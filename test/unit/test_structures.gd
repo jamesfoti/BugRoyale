@@ -122,6 +122,54 @@ func test_a_rebuild_asked_before_the_build_does_not_cancel_it() -> void:
 	assert_true(world.is_building(), "still the threaded build, not a rebuild in its place")
 
 
+func test_furniture_is_turned_boxes_reaching_into_the_floor_and_into_what_they_hold() -> void:
+	var placement := InteriorRoomFurniture.Placement.new()
+	placement.furniture_type = InteriorRoomFurniture.FurnitureType.BED
+	placement.position = Vector3(100.0, 50.0, -20.0)
+	placement.rotation_y = PI * 0.5
+	var lap: float = 2.0
+	var scale_value: float = 80.0
+	var parts: Array[Dictionary] = InteriorFurnitureBuilder.parts(placement.furniture_type)
+	var solids: Array[Dictionary] = InteriorFurnitureBuilder.solids(placement, scale_value, lap)
+	assert_eq(solids.size(), parts.size(), "a solid a part")
+	var density := _density(solids)
+	# A leg (the first part): set into the floor, and up into the frame over it.
+	var leg: Dictionary = solids[0]
+	var leg_bounds: AABB = WorldDensity.solid_bounds(leg)
+	assert_almost_eq(leg_bounds.position.y, 50.0 - lap, 0.01, "into the floor")
+	var leg_part: Dictionary = parts[0]
+	var leg_top: float = (
+		50.0 + ((leg_part["position"] as Vector3).y + (leg_part["size"] as Vector3).y * 0.5) * 80.0
+	)
+	assert_almost_eq(leg_bounds.end.y, leg_top + lap, 0.01, "into the frame")
+	# The mattress, turned with the bed: long along world x once turned a quarter round.
+	var mattress_middle := Vector3(100.0, 50.0 + 0.375 * scale_value, -20.0)
+	assert_eq(density.structure_material_at(mattress_middle), TerrainMaterials.Kind.FABRIC)
+	assert_eq(
+		density.structure_material_at(mattress_middle + Vector3(0.9 * scale_value, 0.0, 0.0)),
+		TerrainMaterials.Kind.FABRIC,
+		"the long way is along x"
+	)
+	assert_eq(
+		density.structure_material_at(mattress_middle + Vector3(0.0, 0.0, 0.9 * scale_value)),
+		0,
+		"not along z"
+	)
+
+
+func test_a_fence_bay_breaks_out_under_the_pickaxe() -> void:
+	var panel: FencePanel = FencePanel.create(
+		10.0, 8.0, StandardMaterial3D.new(), StandardMaterial3D.new(), 0.2
+	)
+	add_child_autofree(panel)
+	assert_eq(panel.collision_layer, MapInfo.BREAKABLE_LAYER, "only the pickaxe's aim meets it")
+	assert_eq(TerrainBrush._breakable(panel.get_child(2)), panel, "its collider leads to it")
+	panel.pickaxe_strike(FencePanel.HEALTH * 0.5)
+	assert_false(panel.is_queued_for_deletion(), "half its health: still there")
+	panel.pickaxe_strike(FencePanel.HEALTH * 0.5)
+	assert_true(panel.is_queued_for_deletion(), "broken out")
+
+
 func test_the_band_reaches_up_over_a_tall_structure_and_nowhere_else() -> void:
 	var world := OpenTerrain.new()
 	world.chunk_size = 8.0

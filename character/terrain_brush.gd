@@ -43,6 +43,11 @@ const BUCKET_CAPACITY: float = 24.0
 const BUCKET_RATE: float = 12.0
 ## How far round the aimed point the bucket scoops from.
 const SCOOP_RADIUS: float = 1.5
+## What a held pickaxe does to a thing that is not the terrain but breaks (a pipe, a fence's
+## chain-link: anything with pickaxe_strike(damage)), in damage a second.
+const STRIKE_PER_SECOND: float = 40.0
+## Bodies the aim looks through: the map's invisible edge (a fence's barrier up to the sky).
+const SEE_THROUGH_GROUP: StringName = &"map_barrier"
 
 @export var edit_distance: float = 20.0
 @export var brush_radius: float = 1.5
@@ -317,7 +322,25 @@ func _can_apply_edit() -> bool:
 func _apply_brush() -> void:
 	if _blocked:
 		return
+	if _mode != EditMode.ADD:
+		var breakable: Node = _breakable(_hover_hit.get("collider") as Node)
+		if breakable != null:
+			breakable.call(&"pickaxe_strike", STRIKE_PER_SECOND * _stroke_wait())
+			return
 	_terrain.apply_edit(_sphere_edit())
+
+
+## The thing a pickaxe breaks that a collider belongs to (it, or the node it hangs under), or
+## null: the terrain and everything else dig as the ground does.
+static func _breakable(collider: Node) -> Node:
+	var node: Node = collider
+	for _level: int in 2:
+		if node == null:
+			return null
+		if node.has_method(&"pickaxe_strike"):
+			return node
+		node = node.get_parent()
+	return null
 
 
 func _apply_block() -> void:
@@ -612,6 +635,14 @@ func _raycast_terrain_from_view(player: Node) -> Dictionary:
 		(get_parent() as Node3D).get_world_3d().direct_space_state
 	)
 	var raycast_hit: Dictionary = space.intersect_ray(ray_query)
+	for _look: int in 4:
+		var seen: CollisionObject3D = raycast_hit.get("collider") as CollisionObject3D
+		if seen == null or not seen.is_in_group(SEE_THROUGH_GROUP):
+			break
+		var excluded: Array[RID] = ray_query.exclude
+		excluded.append(seen.get_rid())
+		ray_query.exclude = excluded
+		raycast_hit = space.intersect_ray(ray_query)
 	if raycast_hit.is_empty():
 		return {}
 	if (

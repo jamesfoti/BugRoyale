@@ -13,6 +13,9 @@ const FIGHTER_LAYER: int = 2
 ## Built structure (a crawlspace's joists, piers and walls): fighters collide with it, but ground
 ## probes look through it, so spawns and flight heights come from the dirt.
 const STRUCTURE_LAYER: int = 16
+## Things only a pickaxe's aim meets (a fence's chain-link): no body bumps into them, the
+## ground probes and the camera look through them.
+const BREAKABLE_LAYER: int = 32
 
 const _SPAWN_TRIES: int = 24
 

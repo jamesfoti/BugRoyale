@@ -67,6 +67,8 @@ enum Kind {
 	DRYWALL,
 	SHINGLES,
 	SHEET_METAL,
+	FABRIC,
+	PORCELAIN,
 }
 
 ## The common grounds, in inventory order; NATURAL first so "add terrain" keeps working.
@@ -87,6 +89,8 @@ const STRUCTURES: Array[Kind] = [
 	Kind.DRYWALL,
 	Kind.SHINGLES,
 	Kind.SHEET_METAL,
+	Kind.FABRIC,
+	Kind.PORCELAIN,
 ]
 
 ## Every element, in atomic-number order (the order of the periodic table).
@@ -507,6 +511,8 @@ const _NAMES: Dictionary = {
 	Kind.DRYWALL: "Drywall",
 	Kind.SHINGLES: "Shingles",
 	Kind.SHEET_METAL: "Sheet metal",
+	Kind.FABRIC: "Fabric",
+	Kind.PORCELAIN: "Porcelain",
 }
 
 const _COLORS: Dictionary = {
@@ -521,6 +527,8 @@ const _COLORS: Dictionary = {
 	Kind.DRYWALL: Color(0.90, 0.89, 0.85),
 	Kind.SHINGLES: Color(0.30, 0.30, 0.32),
 	Kind.SHEET_METAL: Color(0.70, 0.72, 0.74),
+	Kind.FABRIC: Color(0.55, 0.42, 0.50),
+	Kind.PORCELAIN: Color(0.92, 0.92, 0.94),
 }
 
 ## How fast each building material digs, as a share of the pickaxe's stroke rate on dirt (the
@@ -533,6 +541,8 @@ const _DIG_SHARES: Dictionary = {
 	Kind.DRYWALL: 0.9,
 	Kind.SHINGLES: 0.8,
 	Kind.SHEET_METAL: 0.4,
+	Kind.FABRIC: 0.95,
+	Kind.PORCELAIN: 0.5,
 }
 
 

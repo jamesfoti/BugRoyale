@@ -23,6 +23,9 @@ const GAS_JET_LENGTH: float = 2.2
 const GAS_JET_RADIUS: float = 0.28
 const GAS_JET_DAMAGE_PER_SECOND: float = 12.0
 const GAS_BURN_SECONDS: float = 20.0
+## A burst section's stubs take this much more of a pickaxe (pickaxe_strike) before the
+## section breaks away whole.
+const BREAK_HEALTH: float = 20.0
 
 ## The terrain liquid each fluid pours as (gas burns instead).
 const LIQUIDS: Dictionary = {
@@ -109,6 +112,7 @@ var _is_cracked: bool = false
 var _is_burst: bool = false
 var _pool: FluidPool
 var _drip: GPUParticles3D
+var _break_left: float = BREAK_HEALTH
 
 
 static func create(
@@ -158,6 +162,18 @@ static func pipe_material(pipe_fluid: Fluid) -> StandardMaterial3D:
 func _ready() -> void:
 	_damageable.damaged.connect(_on_damaged)
 	_damageable.died.connect(_on_died)
+
+
+## A pickaxe stroke (TerrainBrush): it hurts the section as a shot would (it cracks, then
+## bursts); once burst, its stubs take BREAK_HEALTH more and it breaks away whole.
+func pickaxe_strike(damage: float) -> void:
+	if not _is_burst:
+		_damageable.apply_damage(damage, null)
+		return
+	_break_left -= damage
+	if _break_left <= 0.0:
+		_stop_dripping()
+		queue_free()
 
 
 func is_cracked() -> bool:
