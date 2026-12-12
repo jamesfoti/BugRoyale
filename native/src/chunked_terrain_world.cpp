@@ -142,6 +142,8 @@ void ChunkedTerrainWorld::destroy_all() {
 }
 
 void ChunkedTerrainWorld::rebuild_all() {
+	// Covers any rebuild asked for before it (see begin_build).
+	rebuild_queued = false;
 	abandon_world_build();
 	_invalidate_bake_density();
 	_ensure_world_defaults();
@@ -310,6 +312,10 @@ Ref<TerrainSettings> ChunkedTerrainWorld::_build_settings() {
 }
 
 void ChunkedTerrainWorld::begin_build() {
+	// A rebuild asked for before the build (a builder raising the map's height in its _ready,
+	// after the terrain's) is covered by it: its settings are read now. Left queued, it ran
+	// after this, cancelled the build and built nothing in its place.
+	rebuild_queued = false;
 	if (!use_threaded()) {
 		rebuild_all();
 		return;
@@ -1618,6 +1624,26 @@ bool ChunkedTerrainWorld::is_solid_at(const Vector3 &world_position) {
 	return density_at(world_position) < iso_level;
 }
 
+bool ChunkedTerrainWorld::touches_structure(const Vector3 &p_center, double p_reach) {
+	Ref<WorldDensity> density = _get_bake_density();
+	if (density.is_null()) {
+		return false;
+	}
+	if (density->structure_material_at(p_center) != mat::NATURAL) {
+		return true;
+	}
+	for (int axis = 0; axis < 3; axis++) {
+		for (int side = -1; side <= 1; side += 2) {
+			Vector3 offset;
+			offset[axis] = (real_t)(side * p_reach * 0.7);
+			if (density->structure_material_at(p_center + offset) != mat::NATURAL) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 int ChunkedTerrainWorld::structure_material_at(const Vector3 &p_world_position) {
 	Ref<WorldDensity> density = _get_bake_density();
 	return density.is_valid() ? density->structure_material_at(p_world_position) : 0;
@@ -1705,6 +1731,16 @@ bool ChunkedTerrainWorld::apply_edit(Dictionary edit) {
 	}
 	if (!allows_edit(edit)) {
 		return false;
+	}
+	bool is_box = String(edit.get("kind", "sphere")) == "box";
+	double edit_reach = is_box ? (double)((Vector3)edit.get("half_extents", Vector3(1, 1, 1))).length()
+							   : (double)edit.get("radius", 1.0);
+	// Ground put into a structure is dirt: as the map's own ground (NATURAL) it would take the
+	// structure's material where it lies, dig out again as concrete or wood (dirt traded for
+	// brick) and draw in the structure's tint.
+	if (add_solid && material == mat::NATURAL && touches_structure(position, edit_reach)) {
+		material = mat::DIRT;
+		edit["material"] = material;
 	}
 	prepare_edits();
 	Ref<WorldDensity> density = _get_bake_density();
@@ -2003,7 +2039,9 @@ void ChunkedTerrainWorld::_request_rebuild() {
 }
 
 void ChunkedTerrainWorld::deferred_rebuild() {
-	rebuild_queued = false;
+	if (!rebuild_queued) {
+		return;
+	}
 	rebuild_all();
 }
 

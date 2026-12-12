@@ -89,6 +89,39 @@ func test_a_structure_digs_as_its_own_material() -> void:
 	assert_eq(removed.keys(), [TerrainMaterials.Kind.BRICK], "the dig came out as brick")
 
 
+func test_ground_put_back_into_a_structure_digs_out_as_dirt() -> void:
+	var world := OpenTerrain.new()
+	world.rebuild_on_ready = false
+	add_child_autofree(world)
+	var at := Vector3(4.0, world.get_surface_datum_y() + 6.0, -4.0)
+	var brick: Dictionary = _box(at, Vector3(3.0, 3.0, 3.0))
+	brick["material"] = TerrainMaterials.Kind.BRICK
+	world.solids = [brick]
+	assert_true(world.apply_edit(ChunkedTerrainWorld.sphere_edit(at, 1.5, false, 0)), "dug")
+	var filled: Dictionary = ChunkedTerrainWorld.sphere_edit(at, 1.5, true, 0)
+	assert_true(world.apply_edit(filled), "filled with the map's own ground")
+	assert_eq(int(filled["material"]), TerrainMaterials.Kind.DIRT, "put in as dirt")
+	var again: Dictionary = ChunkedTerrainWorld.sphere_edit(at, 1.0, false, 0)
+	assert_true(world.apply_edit(again), "dug again")
+	var removed: Dictionary = again["removed"]
+	assert_eq(removed.keys(), [TerrainMaterials.Kind.DIRT], "dirt, not brick")
+
+
+func test_a_rebuild_asked_before_the_build_does_not_cancel_it() -> void:
+	var world := OpenTerrain.new()
+	world.rebuild_on_ready = false
+	world.chunks_x = 8
+	world.chunks_y = 6
+	world.chunks_z = 8
+	add_child_autofree(world)
+	# A builder raising the map in its _ready, after the terrain's: a rebuild is asked for.
+	world.chunks_y = 7
+	world.begin_build()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_true(world.is_building(), "still the threaded build, not a rebuild in its place")
+
+
 func test_the_band_reaches_up_over_a_tall_structure_and_nowhere_else() -> void:
 	var world := OpenTerrain.new()
 	world.chunk_size = 8.0

@@ -181,6 +181,8 @@ public:
 	// The TerrainMaterials kind of the structure (a solid with a "material") at a point; 0 for
 	// none: how hard it is to dig.
 	int structure_material_at(const Vector3 &p_world_position);
+	// Whether a structure solid holds the point or a point p_reach * 0.7 out along an axis.
+	bool touches_structure(const Vector3 &p_center, double p_reach);
 	double density_at(const Vector3 &world_position, const Variant &sample_cache = Variant());
 	bool can_edit_at(const Vector3 &world_position) const;
 	void apply_brush(const Vector3 &world_position, double radius, bool add_solid, int material = 0);
