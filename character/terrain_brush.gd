@@ -203,7 +203,7 @@ func _process_paint_input(delta: float) -> void:
 		if _terrain != null:
 			_terrain.begin_continuous_edit()
 		_apply_brush()
-		_stroke_cooldown = stroke_interval
+		_stroke_cooldown = _stroke_wait()
 		return
 	if not wants_paint:
 		if _is_painting:
@@ -217,7 +217,7 @@ func _process_paint_input(delta: float) -> void:
 	if _stroke_cooldown > 0.0:
 		return
 	_apply_brush()
-	_stroke_cooldown = stroke_interval
+	_stroke_cooldown = _stroke_wait()
 
 
 func is_bucket_mode() -> bool:
@@ -326,20 +326,24 @@ func _apply_block() -> void:
 
 ## The sphere stamp the next stroke would apply, as the terrain's edit dictionary. Marked as
 ## the pickaxe's, so a mode that pays for digging (MaterialStock) knows it was dug, not blasted.
-## A dig into a structure takes less of its harder materials (TerrainMaterials.dig_share).
 func _sphere_edit() -> Dictionary:
-	var radius: float = brush_radius
-	if _mode != EditMode.ADD:
-		radius *= _dig_share()
 	var edit: Dictionary = ChunkedTerrainWorld.sphere_edit(
-		_hover_hit.position, radius, _mode == EditMode.ADD, add_material
+		_hover_hit.position, brush_radius, _mode == EditMode.ADD, add_material
 	)
 	edit["tool"] = PICKAXE_TOOL
 	return edit
 
 
-## The share of the brush a dig takes out of what it is aimed at: the structure's material just
-## inside the surface there, or the ground's (all of it).
+## The wait till the next stroke: a dig into a structure's harder material comes slower
+## (TerrainMaterials.dig_share of the material just inside the surface aimed at).
+func _stroke_wait() -> float:
+	if _mode == EditMode.ADD:
+		return stroke_interval
+	return stroke_interval / maxf(_dig_share(), 0.05)
+
+
+## The share of the pickaxe's stroke rate what it is aimed at digs at: the structure's material
+## just inside the surface there, or the ground's (all of it).
 func _dig_share() -> float:
 	if _terrain == null:
 		return 1.0

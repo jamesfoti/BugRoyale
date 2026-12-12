@@ -523,8 +523,9 @@ const _COLORS: Dictionary = {
 	Kind.SHEET_METAL: Color(0.70, 0.72, 0.74),
 }
 
-## How much of a dig each building material gives up: the share of the brush's radius one
-## stroke takes out of it (the grounds and the elements give it all).
+## How fast each building material digs, as a share of the pickaxe's stroke rate on dirt (the
+## grounds and the elements dig at the full rate). A stroke always takes the brush's full bite:
+## a smaller bite would fall between the voxels and dig nothing some strokes.
 const _DIG_SHARES: Dictionary = {
 	Kind.WOOD: 0.7,
 	Kind.CONCRETE: 0.45,
@@ -544,8 +545,8 @@ static func display_name(kind: Kind) -> String:
 	return "Terrain"
 
 
-## The share of the brush's radius a stroke digs out of this kind: under 1 for the harder
-## building materials.
+## The share of the pickaxe's stroke rate this kind digs at: under 1 for the harder building
+## materials.
 static func dig_share(kind: Kind) -> float:
 	return float(_DIG_SHARES.get(kind, 1.0))
 
