@@ -327,14 +327,18 @@ func _apply() -> void:
 		haze_begin = lerpf(haze_begin, float(_zone["fog_begin"]), in_zone)
 		haze_end = lerpf(haze_end, float(_zone["fog_end"]), in_zone)
 		haze_density = lerpf(haze_density, float(_zone["fog_density"]), in_zone)
-	# A zone's clearer air (the house's) still closes by the built edge: past it is unbuilt,
-	# and where the house's far walls are missing the sky shows, so the haze takes the sky's
-	# colour (aerial perspective) to meet it.
-	var aerial: float = 0.0
+	# A zone's clearer air (the house's) still closes by the built edge: past it is unbuilt.
 	if haze_end > edge_end:
 		haze_end = edge_end
 		haze_begin = minf(haze_begin, haze_end * 0.4)
 		haze_density = maxf(haze_density, edge_density)
+	# In a zone of clear air (the house), the haze there is all the built edge's, and where the
+	# house's far walls are missing past it the sky shows: the haze takes the sky's colour
+	# (aerial perspective) to meet it. Not outdoors: the sky's radiance is darker than the sky
+	# drawn, so what stands in the haze would show darker against it. Not in a zone with a
+	# haze of its own (the crawlspace's dust).
+	var aerial: float = 0.0
+	if in_zone > 0.0 and float(_zone["fog_density"]) <= 0.0:
 		aerial = edge_density * in_zone
 	_environment.fog_aerial_perspective = lerpf(aerial, 0.0, t)
 	_environment.fog_light_color = haze_color.lerp(DARK_COLOR, t)

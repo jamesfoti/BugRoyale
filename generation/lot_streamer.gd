@@ -15,6 +15,12 @@ extends Node
 ## (the colony, the queen and the farm live there); out of view it is only hidden. Inside a
 ## crawlspace, the clutter (debris, pipes, ducts, mushrooms, bulbs) shows only within
 ## INTERIOR_VIEW of the camera or the player: from further out it is out of sight under the house.
+##
+## Past the view nothing on the map is drawn, part by part or not: every mesh under the map (the
+## terrain's chunks too, as they come) gets a visibility range from the camera ending at the
+## view plus half its own size. What stands there (ground round other bugs, trees, the house's
+## far side) is all haze, but the haze is one colour and the sky is not: drawn, it showed as pale
+## shapes against the sky.
 
 ## Seconds between passes.
 const EVERY: float = 0.1
@@ -38,6 +44,11 @@ var view: float = 672.0
 var _parts: Array[Dictionary] = []
 var _wait: float = 0.0
 var _first: bool = true
+var _cut_off: bool = false
+
+
+func _ready() -> void:
+	get_tree().node_added.connect(_on_node_added)
 
 
 ## Adds a part to stream: a node standing over `rect` (world x/z). A home part never switches
@@ -88,6 +99,14 @@ func _process(delta: float) -> void:
 			others.append(at)
 	if near.is_empty():
 		return
+	if not _cut_off:
+		# Once play is on (the view is the terrain's by then): what is there now; what comes
+		# later is cut off as it is added.
+		_cut_off = true
+		var map: Node = get_parent()
+		if map != null:
+			for node: Node in map.find_children("*", "GeometryInstance3D", true, false):
+				cut_off(node as GeometryInstance3D)
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	if camera != null:
 		near.append(Vector2(camera.global_position.x, camera.global_position.z))
@@ -140,6 +159,36 @@ func _switch(part: Dictionary, shown: bool, on: bool) -> void:
 	part["on"] = on
 	node.process_mode = part["mode"] if on else Node.PROCESS_MODE_DISABLED
 	node.visible = shown
+
+
+## Ends a mesh's drawing at the view plus half its size (from the camera to its middle), unless
+## it ends nearer already. A mesh with no size yet is left as it is.
+func cut_off(shown: GeometryInstance3D) -> void:
+	if not is_instance_valid(shown) or not shown.is_inside_tree():
+		return
+	var half: float
+	if shown is TerrainChunk:
+		var terrain: ChunkedTerrainWorld = shown.get_parent() as ChunkedTerrainWorld
+		if terrain == null:
+			return
+		half = terrain.get_chunk_world_extent() * sqrt(3.0) * 0.5
+	else:
+		var bounds: AABB = shown.global_transform * shown.get_aabb()
+		if not bounds.has_volume() and not bounds.has_surface():
+			return
+		half = bounds.size.length() * 0.5
+	var end: float = view + half
+	if shown.visibility_range_end <= 0.0 or shown.visibility_range_end > end:
+		shown.visibility_range_end = end
+
+
+func _on_node_added(node: Node) -> void:
+	if not _cut_off or not node is GeometryInstance3D:
+		return
+	var map: Node = get_parent()
+	if map != null and map.is_ancestor_of(node):
+		# Next frame: its mesh is set by then.
+		cut_off.call_deferred(node)
 
 
 func _show_interior(node: Node3D, inside: bool) -> void:
