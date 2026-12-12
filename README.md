@@ -801,8 +801,9 @@ shows, and opens out as the build spreads; once the map is built the air above g
 clear.
 
 **Surface streaming.** A map with `stream_surface` on (the backyard) keeps no chunk for good:
-the surface streams as the underground does. Its ground stands within `surface_view` (672 m,
-past where the haze closes) of the local player, within 32 m of every other body and round
+the surface streams as the underground does. Its ground stands within `surface_view` (672 m
+by default, 256 m on the backyard, where the haze closes; every chunk standing is a draw call
+and a shadow caster, and at 672 m the backyard's house drew at 30 fps) of the local player, within 32 m of every other body and round
 each spot a spawn asked for (for 20 s, till the body stands there), and is freed 96 m beyond
 that; the underground below each column's surface band still streams round the bodies. The
 map's "build" is then only the wait for the ground round the player's spawn: on a 3-bed

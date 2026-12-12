@@ -32,6 +32,7 @@ noise_seed = 21
 noise_amplitude = 1.6
 caves_enabled = true
 shadow_reach = 384.0
+surface_view = 256.0
 dry_areas = [Rect2(-416, -256, 336, 512)]
 terrain_material = ExtResource("2")
 

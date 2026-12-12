@@ -314,6 +314,8 @@ func _apply() -> void:
 	var haze_end: float = minf(HAZE_END, _edge)
 	var haze_begin: float = minf(HAZE_BEGIN, haze_end * 0.4)
 	var haze_density: float = clampf(2.0 - 2.0 * haze_end / HAZE_END, 0.0, 1.0)
+	var edge_end: float = haze_end
+	var edge_density: float = haze_density
 	var haze_color: Color = _haze_color
 	if _rain > 0.0:
 		haze_color = haze_color.lerp(RAIN_HAZE, _rain)
@@ -325,6 +327,16 @@ func _apply() -> void:
 		haze_begin = lerpf(haze_begin, float(_zone["fog_begin"]), in_zone)
 		haze_end = lerpf(haze_end, float(_zone["fog_end"]), in_zone)
 		haze_density = lerpf(haze_density, float(_zone["fog_density"]), in_zone)
+	# A zone's clearer air (the house's) still closes by the built edge: past it is unbuilt,
+	# and where the house's far walls are missing the sky shows, so the haze takes the sky's
+	# colour (aerial perspective) to meet it.
+	var aerial: float = 0.0
+	if haze_end > edge_end:
+		haze_end = edge_end
+		haze_begin = minf(haze_begin, haze_end * 0.4)
+		haze_density = maxf(haze_density, edge_density)
+		aerial = edge_density * in_zone
+	_environment.fog_aerial_perspective = lerpf(aerial, 0.0, t)
 	_environment.fog_light_color = haze_color.lerp(DARK_COLOR, t)
 	_environment.fog_depth_begin = lerpf(haze_begin, DARK_BEGIN, t)
 	_environment.fog_depth_end = lerpf(haze_end, DARK_END, t)
