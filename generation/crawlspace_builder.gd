@@ -50,8 +50,12 @@ const ZONE_LOOK: Dictionary = {
 	"fog_end": 360.0,
 	"fog_density": 0.55,
 }
-## The plywood subfloor's thickness, in real metres.
-const SUBFLOOR: float = 0.02
+## The plywood subfloor's thickness, in real metres: a double layer, thick enough for the
+## terrain's 1 m voxels (at 1:80) to hold it without holes.
+const SUBFLOOR: float = 0.04
+## How much of the map stands over the subfloor at least, in real metres: the terrain is made
+## tall enough for it (TerrainStructures.make_room_above).
+const ROOM_ABOVE: float = 0.2
 ## The rotted gap in the subfloor along the back wall (floor_gap), in real metres: how far it
 ## reaches in from the wall's inner face, and how long it runs along the wall.
 const GAP_DEPTH: float = 0.06
@@ -209,11 +213,10 @@ func _ready() -> void:
 		add_to_group(Atmosphere.ZONE_GROUP)
 	_terrain = get_node_or_null(terrain_path) as OpenTerrain
 	if _terrain != null:
-		# Rolled now, before the terrain's deferred first build, so the footings under the
-		# piers and the furnace go into that build instead of costing a second one.
+		# Rolled now, before the terrain's deferred first build, so the footings and the
+		# structure go into that build instead of costing a second one.
 		_roll_layout()
-		# Added to what is there: another builder (the garden's beds) may share the terrain.
-		_terrain.solids = _terrain.solids + _footings()
+		_raise_structure()
 	call_deferred("build")
 
 
@@ -295,11 +298,10 @@ func build() -> void:
 		_terrain.brush_applied.connect(_on_brush_applied)
 	if not _rolled:
 		_roll_layout()
+		_raise_structure()
 	var extents: Vector3 = _extents()
 
-	_build_subfloor_and_joists(extents)
-	_build_girders_and_piers(extents)
-	_build_foundation_walls(extents)
+	_build_openings(extents)
 	_build_services(extents)
 	_build_bulbs(extents)
 	_build_debris()
@@ -648,112 +650,105 @@ func _set_lightning(on: bool) -> void:
 # --- Framing ----------------------------------------------------------------------------------
 
 
-func _build_subfloor_and_joists(extents: Vector3) -> void:
-	var framing := Node3D.new()
-	framing.name = "Framing"
-	add_child(framing)
+## Hands the terrain the footings and the structure (added to what is there: another builder,
+## the garden's beds, may share the terrain), with room above the map for the floor.
+func _raise_structure() -> void:
+	TerrainStructures.make_room_above(_terrain, get_floor_y() - _center.y + ROOM_ABOVE * _s)
+	_terrain.solids = _terrain.solids + _footings() + _structure_solids()
+
+
+## The crawlspace's structure as the terrain's own solids, so it digs like the ground: the
+## subfloor round the rotted gap, the joists, rim and band joists and the blocking, the beams on
+## their piers, and the foundation walls with their vents and hatch cut through and the sill
+## plates on them. The wood digs as wood, the masonry as concrete.
+func _structure_solids() -> Array[Dictionary]:
+	var extents: Vector3 = _extents()
+	var solids: Array[Dictionary] = []
+	solids.append_array(_framing_solids(extents))
+	solids.append_array(_support_solids(extents))
+	solids.append_array(_foundation_solids(extents))
+	return solids
+
+
+## The plywood subfloor on top of the joists (in pieces round the rotted gap), the joists
+## under it, the rim joists along the two long edges and the band joists closing the ends of
+## the joist bays on the outer edge of the walls the joists run along (without them the
+## daylight shows between the wall and the subfloor), and over the wall the rotted gap is
+## beside, solid blocking up to the subfloor, so the wall's inner face runs straight on up
+## into the gap for a bug climbing it. A bug can climb or fly up between the joists.
+func _framing_solids(extents: Vector3) -> Array[Dictionary]:
+	var solids: Array[Dictionary] = []
+	var wood := TerrainMaterials.Kind.WOOD
 	var subfloor: float = SUBFLOOR * _s
-	# Plywood subfloor on top of the joists, round the rotted gap if there is one.
 	for piece: Rect2 in _floor_pieces(extents):
 		var middle: Vector2 = piece.get_center()
-		_box(
-			framing,
-			"Subfloor",
-			Vector3(piece.size.x, subfloor, piece.size.y),
-			Vector3(middle.x, _ceiling + subfloor * 0.5, middle.y),
-			_material(PLYWOOD_COLOR, 0.95, Detail.WOOD, 0)
+		solids.append(
+			TerrainStructures.box(
+				Vector3(piece.size.x, subfloor, piece.size.y),
+				Vector3(middle.x, _ceiling + subfloor * 0.5, middle.y),
+				wood,
+				PLYWOOD_COLOR
+			)
 		)
-	# Joists run the full depth, drawn as one MultiMesh.
-	var joist_mesh := BoxMesh.new()
-	joist_mesh.size = Vector3(_joist_width, _joist_depth, extents.z)
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = joist_mesh
+	# The joists and the blocking reach up into the subfloor, the blocking down into the sill.
+	var lap: float = TerrainStructures.overlap(_terrain)
+	var joist_y: float = _ceiling - _joist_depth * 0.5 + lap * 0.5
+	var depth: float = _joist_depth + lap
+	for joist_x: float in _joist_xs(extents):
+		solids.append(
+			TerrainStructures.box(
+				Vector3(_joist_width, depth, extents.z),
+				Vector3(joist_x, joist_y, _center.z),
+				wood,
+				LUMBER_COLOR
+			)
+		)
+	for sign: float in [-1.0, 1.0]:
+		solids.append(
+			TerrainStructures.box(
+				Vector3(extents.x, depth, _joist_width),
+				Vector3(
+					_center.x, joist_y, _center.z + sign * (_half.z - _wall - _joist_width * 0.5)
+				),
+				wood,
+				LUMBER_COLOR
+			)
+		)
+		solids.append(
+			TerrainStructures.box(
+				Vector3(_joist_width, depth, extents.z),
+				Vector3(_center.x + sign * (_half.x - _joist_width * 0.5), joist_y, _center.z),
+				wood,
+				LUMBER_COLOR
+			)
+		)
+	var blocking: Rect2 = _gap_wall_strip(extents)
+	if blocking.has_area():
+		solids.append(
+			TerrainStructures.box(
+				Vector3(blocking.size.x, _joist_depth + lap * 2.0, blocking.size.y),
+				Vector3(
+					blocking.get_center().x, _ceiling - _joist_depth * 0.5, blocking.get_center().y
+				),
+				wood,
+				LUMBER_COLOR
+			)
+		)
+	return solids
+
+
+## Where the joists stand (world x), every joist spacing across the house, less any that would
+## run across the rotted gap, so the gap opens straight down.
+func _joist_xs(extents: Vector3) -> Array[float]:
 	var count: int = int(floor((extents.x - _wall * 2.0) / _joist_spacing))
 	var first_x: float = _center.x - (count - 1) * _joist_spacing * 0.5
-	# A joist that would run across the rotted gap is left out, so the gap opens straight down.
-	var joist_xs: Array[float] = []
+	var xs: Array[float] = []
 	for index: int in count:
 		var x: float = first_x + index * _joist_spacing
 		if _gap.has_area() and absf(x - _gap.get_center().x) < (_gap.size.x + _joist_width) * 0.5:
 			continue
-		joist_xs.append(x)
-	multimesh.instance_count = joist_xs.size()
-	for index: int in joist_xs.size():
-		multimesh.set_instance_transform(
-			index,
-			Transform3D(
-				Basis.IDENTITY, Vector3(joist_xs[index], _ceiling - _joist_depth * 0.5, _center.z)
-			)
-		)
-	var joists := MultiMeshInstance3D.new()
-	joists.name = "Joists"
-	joists.multimesh = multimesh
-	joists.material_override = _wood(2)
-	framing.add_child(joists)
-	# Rim joists along the two long edges.
-	for sign: float in [-1.0, 1.0]:
-		_box(
-			framing,
-			"RimJoist",
-			Vector3(extents.x, _joist_depth, _joist_width),
-			Vector3(
-				_center.x,
-				_ceiling - _joist_depth * 0.5,
-				_center.z + sign * (_half.z - _wall - _joist_width * 0.5)
-			),
-			_wood(0),
-			MapInfo.STRUCTURE_LAYER
-		)
-		# And the band joists closing the ends of the joist bays, on the outer edge of the
-		# walls the joists run along (clear of a rotted gap inside them): without them the
-		# daylight shows between the wall and the subfloor.
-		_box(
-			framing,
-			"BandJoist",
-			Vector3(_joist_width, _joist_depth, extents.z),
-			Vector3(
-				_center.x + sign * (_half.x - _joist_width * 0.5),
-				_ceiling - _joist_depth * 0.5,
-				_center.z
-			),
-			_wood(2),
-			MapInfo.STRUCTURE_LAYER
-		)
-	# Colliders, on the structure layer: the subfloor (in pieces round the rotted gap) and every
-	# joist on its own (the rim and band joists above), so a bug can climb or fly up between the
-	# joists to the subfloor's underside.
-	for piece: Rect2 in _floor_pieces(extents):
-		var middle: Vector2 = piece.get_center()
-		_collider(
-			framing,
-			"SubfloorCollider",
-			Vector3(piece.size.x, subfloor, piece.size.y),
-			Vector3(middle.x, _ceiling + subfloor * 0.5, middle.y),
-			MapInfo.STRUCTURE_LAYER
-		)
-	# Over the wall the rotted gap is beside, solid blocking from the sill up to the subfloor, so
-	# the wall's inner face runs straight on up into the gap for a bug climbing it.
-	var blocking: Rect2 = _gap_wall_strip(extents)
-	if blocking.has_area():
-		_box(
-			framing,
-			"Blocking",
-			Vector3(blocking.size.x, _joist_depth, blocking.size.y),
-			Vector3(
-				blocking.get_center().x, _ceiling - _joist_depth * 0.5, blocking.get_center().y
-			),
-			_wood(2 if blocking.size.y > blocking.size.x else 0),
-			MapInfo.STRUCTURE_LAYER
-		)
-	for joist_x: float in joist_xs:
-		_collider(
-			framing,
-			"JoistCollider",
-			Vector3(_joist_width, _joist_depth, extents.z),
-			Vector3(joist_x, _ceiling - _joist_depth * 0.5, _center.z),
-			MapInfo.STRUCTURE_LAYER
-		)
+		xs.append(x)
+	return xs
 
 
 ## The strip over the top of the wall the rotted gap is beside, from the outside edge to the
@@ -797,221 +792,251 @@ func _floor_pieces(extents: Vector3) -> Array[Rect2]:
 	return pieces.filter(func(piece: Rect2) -> bool: return piece.has_area())
 
 
-## Girders flush with the joists (the joists hang on them), each on a row of block piers.
-## Built-up beams under the joists, each on a row of piers. A pier is a tapered concrete block
-## set into the dirt with a 4x4 post on top, the way older houses are propped: the block's
-## shoulders give bugs a ledge to climb onto.
-func _build_girders_and_piers(extents: Vector3) -> void:
-	var support := Node3D.new()
-	support.name = "Support"
-	add_child(support)
+## Built-up beams flush under the joists (the joists hang on them), each on a row of piers;
+## the piers' volumes noted for the ductwork (_pier_boxes).
+func _support_solids(extents: Vector3) -> Array[Dictionary]:
+	var solids: Array[Dictionary] = []
+	_pier_boxes.clear()
 	var girder_top: float = _ceiling - _joist_depth
 	var girder_bottom: float = girder_top - girder_depth * _s
-	var block_base: float = _pier_size
-	var block_top: float = pier_block_top * _s
-	var block_height: float = pier_block_height * _s
-	var post: float = pier_post_size * _s
-	var block_mesh := CylinderMesh.new()
-	# A four-sided cylinder is a square frustum; the radius is the corner distance.
-	block_mesh.radial_segments = 4
-	block_mesh.rings = 1
-	block_mesh.bottom_radius = block_base * 0.5 * sqrt(2.0)
-	block_mesh.top_radius = block_top * 0.5 * sqrt(2.0)
-	block_mesh.height = block_height
-	var block_shape: Shape3D = block_mesh.create_convex_shape(true)
 	for z: float in _pier_rows:
-		_box(
-			support,
-			"Girder",
-			Vector3(extents.x - _wall * 2.0, girder_depth * _s, girder_width * _s),
-			Vector3(_center.x, (girder_top + girder_bottom) * 0.5, z),
-			_wood(0),
-			MapInfo.STRUCTURE_LAYER
+		solids.append(
+			TerrainStructures.box(
+				Vector3(extents.x - _wall * 2.0, girder_depth * _s, girder_width * _s),
+				Vector3(_center.x, (girder_top + girder_bottom) * 0.5, z),
+				TerrainMaterials.Kind.WOOD,
+				LUMBER_COLOR
+			)
 		)
 		for x: float in _pier_xs:
 			if _block_masonry:
-				_build_block_pier(support, x, z, girder_bottom)
-				continue
-			# The block sits a little into the dirt; sample its footprint so no edge floats.
-			var ground: float = _pier_ground(x, z, block_base)
-			var block := MeshInstance3D.new()
-			block.name = "PierBlock"
-			block.mesh = block_mesh
-			block.material_override = _material(CONCRETE_COLOR, 0.95, Detail.CONCRETE)
-			block.position = Vector3(x, ground + block_height * 0.5, z)
-			block.rotation.y = PI * 0.25
-			support.add_child(block)
-			var body := StaticBody3D.new()
-			body.collision_layer = MapInfo.STRUCTURE_LAYER
-			body.collision_mask = 0
-			var shape := CollisionShape3D.new()
-			shape.shape = block_shape
-			body.add_child(shape)
-			block.add_child(body)
-			var block_top_y: float = ground + block_height
-			var post_height: float = maxf(girder_bottom - block_top_y, 0.02 * _s)
-			_box(
-				support,
-				"PierPost",
-				Vector3(post, post_height, post),
-				Vector3(x, block_top_y + post_height * 0.5, z),
-				_wood(1),
-				MapInfo.STRUCTURE_LAYER
-			)
-			_pier_boxes.append(
-				AABB(
-					Vector3(x - block_base * 0.5, ground, z - block_base * 0.5),
-					Vector3(block_base, block_height, block_base)
-				)
-			)
-			_pier_boxes.append(
-				AABB(
-					Vector3(x - post * 0.5, block_top_y, z - post * 0.5),
-					Vector3(post, post_height, post)
-				)
-			)
+				solids.append_array(_block_pier(x, z, girder_bottom))
+			else:
+				solids.append_array(_poured_pier(x, z, girder_bottom))
+	return solids
 
 
-## A stacked-block pier: one 8x8x16 block per course, laid alternately, with a solid cap
-## block under the beam. The masonry pattern draws the courses and joints.
-func _build_block_pier(support: Node3D, x: float, z: float, girder_bottom: float) -> void:
+## A tapered concrete block set a little into the dirt (its footprint sampled so no edge
+## floats) with a 4x4 post on top, the way older houses are propped: the block's sloping
+## shoulders give bugs a ledge to climb onto.
+func _poured_pier(x: float, z: float, girder_bottom: float) -> Array[Dictionary]:
+	var base: float = _pier_size
+	var top: float = pier_block_top * _s
+	var height: float = pier_block_height * _s
+	var post: float = pier_post_size * _s
+	var ground: float = _pier_ground(x, z, base)
+	var foot := Vector3(x, ground, z)
+	var block: Dictionary = TerrainStructures.box(
+		Vector3(base, height, base),
+		foot + Vector3.UP * height * 0.5,
+		TerrainMaterials.Kind.CONCRETE,
+		CONCRETE_COLOR
+	)
+	# Each side leans in from the base's edge to the top's.
+	var planes: Array = []
+	for way: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+		var normal: Vector3 = (way * height + Vector3.UP * (base - top) * 0.5).normalized()
+		planes.append(Plane(normal, foot + way * base * 0.5))
+	block["planes"] = planes
+	var block_top_y: float = ground + height
+	var post_height: float = maxf(girder_bottom - block_top_y, 0.02 * _s)
+	var lap: float = TerrainStructures.overlap(_terrain)
+	_pier_boxes.append(
+		AABB(Vector3(x - base * 0.5, ground, z - base * 0.5), Vector3(base, height, base))
+	)
+	_pier_boxes.append(
+		AABB(Vector3(x - post * 0.5, block_top_y, z - post * 0.5), Vector3(post, post_height, post))
+	)
+	var solids: Array[Dictionary] = [
+		block,
+		TerrainStructures.box(
+			Vector3(post, post_height + lap * 2.0, post),
+			Vector3(x, block_top_y + post_height * 0.5, z),
+			TerrainMaterials.Kind.WOOD,
+			LUMBER_COLOR
+		),
+	]
+	return solids
+
+
+## A stacked-block pier: whole 8x8x16 courses, with a solid cap block under the beam.
+func _block_pier(x: float, z: float, girder_bottom: float) -> Array[Dictionary]:
 	var footprint: float = 0.4 * _s
 	var ground: float = _pier_ground(x, z, footprint)
 	var cap: float = 0.05 * _s
-	# Whole courses, so the joints line up with the cap.
 	var course: float = 0.2 * _s
 	var height: float = floor((girder_bottom - cap - ground) / course) * course
 	var cap_height: float = girder_bottom - (ground + height)
-	_box(
-		support,
-		"PierBlocks",
-		Vector3(footprint, height, footprint),
-		Vector3(x, ground + height * 0.5, z),
-		_material(CONCRETE_COLOR, 0.95, Detail.BLOCK),
-		MapInfo.STRUCTURE_LAYER
-	)
-	_box(
-		support,
-		"PierCap",
-		Vector3(footprint + 0.02 * _s, cap_height, footprint + 0.02 * _s),
-		Vector3(x, ground + height + cap_height * 0.5, z),
-		_material(CONCRETE_COLOR, 0.95, Detail.CONCRETE),
-		MapInfo.STRUCTURE_LAYER
-	)
+	var cap_width: float = footprint + 0.02 * _s
 	_pier_boxes.append(
 		AABB(
 			Vector3(x - footprint * 0.5, ground, z - footprint * 0.5),
 			Vector3(footprint, height + cap_height, footprint)
 		)
 	)
+	var solids: Array[Dictionary] = [
+		TerrainStructures.box(
+			Vector3(footprint, height, footprint),
+			Vector3(x, ground + height * 0.5, z),
+			TerrainMaterials.Kind.CONCRETE,
+			CONCRETE_COLOR
+		),
+		TerrainStructures.box(
+			Vector3(cap_width, cap_height, cap_width),
+			Vector3(x, ground + height + cap_height * 0.5, z),
+			TerrainMaterials.Kind.CONCRETE,
+			CONCRETE_COLOR
+		),
+	]
+	return solids
 
 
 # --- Foundation -------------------------------------------------------------------------------
 
 
-## Four walls from below the dirt up to the subfloor, each with vents, plus one access hatch.
-func _build_foundation_walls(extents: Vector3) -> void:
-	var foundation := Node3D.new()
-	foundation.name = "Foundation"
-	add_child(foundation)
+## Four walls from below the dirt up to the sill plate under the joists, each with its vents
+## (and one the access hatch) cut through, and the sill plates on them.
+func _foundation_solids(extents: Vector3) -> Array[Dictionary]:
+	var solids: Array[Dictionary] = []
+	var span: Vector2 = _wall_span()
+	var sill: float = sill_thickness * _s
+	# The sill plate reaches down into the masonry.
+	var lap: float = TerrainStructures.overlap(_terrain)
+	for wall: int in 4:
+		var along_x: bool = wall < 2
+		var length: float = extents.x if along_x else extents.z
+		var offset: float = _wall_offset(wall)
+		var holes: Array = []
+		for opening: Array in _wall_openings(wall, extents):
+			holes.append(_opening_box(along_x, offset, opening))
+		var masonry: Dictionary = TerrainStructures.box(
+			(
+				Vector3(length, span.y - span.x, _wall)
+				if along_x
+				else Vector3(_wall, span.y - span.x, length)
+			),
+			_along_wall(along_x, offset, 0.0, (span.x + span.y) * 0.5),
+			TerrainMaterials.Kind.CONCRETE,
+			CONCRETE_COLOR
+		)
+		masonry["holes"] = holes
+		solids.append(masonry)
+		solids.append(
+			TerrainStructures.box(
+				(
+					Vector3(length, sill + lap, _wall)
+					if along_x
+					else Vector3(_wall, sill + lap, length)
+				),
+				_along_wall(along_x, offset, 0.0, span.y + (sill - lap) * 0.5),
+				TerrainMaterials.Kind.WOOD,
+				LUMBER_COLOR
+			)
+		)
+	return solids
+
+
+## The foundation walls' bottom (under the dirt) and top (under the sill plate), world y.
+func _wall_span() -> Vector2:
 	var bottom: float = (
 		maxf(_terrain.global_position.y - _half.y, _center.y - FOUNDATION_DEPTH) + 0.5
 	)
-	# The wall stops under a sill plate; the joists bear on that.
-	var wall_top: float = _ceiling - _joist_depth - sill_thickness * _s
-	# Vents sit just under the sill, above grade.
+	return Vector2(bottom, _ceiling - _joist_depth - sill_thickness * _s)
+
+
+## How far a wall's middle stands from the crawlspace's middle, across it (0/1: -z/+z, 2/3:
+## -x/+x).
+func _wall_offset(wall: int) -> float:
+	var side: float = -1.0 if wall % 2 == 0 else 1.0
+	return side * (_half.z if wall < 2 else _half.x) - side * _wall * 0.5
+
+
+## A point in a wall's plane: `along` it from its middle, at height `y`.
+func _along_wall(along_x: bool, offset: float, along: float, y: float) -> Vector3:
+	if along_x:
+		return Vector3(_center.x + along, y, _center.z + offset)
+	return Vector3(_center.x + offset, y, _center.z + along)
+
+
+## A wall's openings in order along it: [middle along the wall, width, bottom y, top y, the
+## hatch]. Vents sit just under the sill, above grade; the access hatch, in the middle of its
+## wall, runs from the dirt up to the joists.
+func _wall_openings(wall: int, extents: Vector3) -> Array:
+	var along_x: bool = wall < 2
+	var side: float = -1.0 if wall % 2 == 0 else 1.0
+	var length: float = extents.x if along_x else extents.z
+	var wall_top: float = _wall_span().y
 	var vent_top: float = wall_top - 0.02 * _s
 	var vent_bottom: float = vent_top - vent_size.y * _s
 	var vent_width: float = vent_size.x * _s
-	var spacing: float = _vent_spacing * _s
+	var openings: Array = []
+	for along: float in vent_spots(
+		length, _vent_spacing * _s, vent_width, HATCH_WIDTH * _s if wall == _hatch_wall else 0.0, _s
+	):
+		openings.append([along, vent_width, vent_bottom, vent_top, false])
+	if wall == _hatch_wall:
+		var hatch_at: Vector3 = (
+			Vector3(_center.x, 0.0, _center.z + side * _half.z)
+			if along_x
+			else Vector3(_center.x + side * _half.x, 0.0, _center.z)
+		)
+		var sill_y: float = _terrain.get_surface_height_at(hatch_at) - 0.03 * _s
+		openings.append([0.0, HATCH_WIDTH * _s, sill_y, wall_top, true])
+	openings.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return openings
+
+
+## An opening's hole through its wall, a little past both faces.
+func _opening_box(along_x: bool, offset: float, opening: Array) -> AABB:
+	var half_width: float = float(opening[1]) * 0.5
+	var low: Vector3 = _along_wall(along_x, offset, float(opening[0]) - half_width, opening[2])
+	var high: Vector3 = _along_wall(along_x, offset, float(opening[0]) + half_width, opening[3])
+	var through: Vector3 = Vector3(0.0, 0.0, _wall) if along_x else Vector3(_wall, 0.0, 0.0)
+	return AABB(low - through, Vector3.ZERO).expand(high + through)
+
+
+## The vents' wire screens and, on the crawlspace map (where no daylight falls outside), the
+## daylight through every opening: every one glows, but only the hatch and one vent per wall
+## cast light, each spotlight being a whole extra lighting pass on an integrated GPU.
+func _build_openings(extents: Vector3) -> void:
+	var foundation := Node3D.new()
+	foundation.name = "Foundation"
+	add_child(foundation)
 	for wall: int in 4:
 		var along_x: bool = wall < 2
 		var side: float = -1.0 if wall % 2 == 0 else 1.0
-		var length: float = extents.x if along_x else extents.z
-		var openings: Array = []
-		for along: float in vent_spots(
-			length, spacing, vent_width, HATCH_WIDTH * _s if wall == _hatch_wall else 0.0, _s
-		):
-			openings.append([along, vent_width, vent_bottom, vent_top, false])
-		if wall == _hatch_wall:
-			# Access hatch in the middle of its wall: dirt level up to the joists.
-			var hatch_at: Vector3 = (
-				Vector3(_center.x, 0.0, _center.z + side * _half.z)
-				if along_x
-				else Vector3(_center.x + side * _half.x, 0.0, _center.z)
-			)
-			openings.append(
-				[
-					0.0,
-					HATCH_WIDTH * _s,
-					_terrain.get_surface_height_at(hatch_at) - 0.03 * _s,
-					wall_top,
-					true
-				]
-			)
-		openings.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-		var offset: float = side * (_half.x if not along_x else _half.z) - side * _wall * 0.5
-		var cursor: float = -length * 0.5
-		# Every opening glows, but only the hatch and one vent per wall cast light: each
-		# spotlight is a whole extra lighting pass on an integrated GPU.
+		var offset: float = _wall_offset(wall)
+		var openings: Array = _wall_openings(wall, extents)
 		var lit_vent: int = openings.size() / 2
 		for index: int in openings.size():
 			var opening: Array = openings[index]
-			var left: float = maxf(opening[0] - opening[1] * 0.5, cursor)
-			var right: float = left + opening[1]
-			_wall_piece(foundation, along_x, offset, cursor, left, bottom, wall_top)
-			# Sill and lintel around the opening.
-			_wall_piece(foundation, along_x, offset, left, right, bottom, opening[2])
-			_wall_piece(foundation, along_x, offset, left, right, opening[3], wall_top)
-			var lit: bool = opening[4] or index == lit_vent
 			if not opening[4]:
 				_vent_screen(
 					foundation,
 					along_x,
 					offset,
-					(left + right) * 0.5,
+					opening[0],
 					opening[2],
 					opening[3],
 					side,
-					right - left
+					opening[1]
 				)
 			if wall == open_wall or region.has_area():
 				# A plain hole onto open ground (the garden, on a shared map every side of the
 				# house): its daylight is the sun's own.
-				cursor = right
 				continue
 			_opening_light(
 				foundation,
 				along_x,
 				offset,
-				(left + right) * 0.5,
+				opening[0],
 				opening[2],
 				opening[3],
 				opening[1],
 				side,
 				opening[4],
-				lit
+				opening[4] or index == lit_vent
 			)
-			cursor = right
-		_wall_piece(foundation, along_x, offset, cursor, length * 0.5, bottom, wall_top)
-		# Sill plate along the top of the wall, with the joists resting on it.
-		var sill: float = sill_thickness * _s
-		var plate_size: Vector3 = (
-			Vector3(length, sill, _wall) if along_x else Vector3(_wall, sill, length)
-		)
-		var plate_position: Vector3 = (
-			Vector3(_center.x, wall_top + sill * 0.5, _center.z + offset)
-			if along_x
-			else Vector3(_center.x + offset, wall_top + sill * 0.5, _center.z)
-		)
-		_box(
-			foundation,
-			"SillPlate",
-			plate_size,
-			plate_position,
-			_wood(0 if along_x else 2),
-			MapInfo.STRUCTURE_LAYER
-		)
 
 
 ## Where along a foundation wall (world metres from its middle) its vents go: every `spacing`,
@@ -1030,37 +1055,6 @@ static func vent_spots(
 			continue
 		spots.append(along)
 	return spots
-
-
-func _wall_piece(
-	parent: Node3D,
-	along_x: bool,
-	offset: float,
-	from: float,
-	to: float,
-	y_bottom: float,
-	y_top: float
-) -> void:
-	if to - from < 0.01 or y_top - y_bottom < 0.01:
-		return
-	var mid: float = (from + to) * 0.5
-	var size: Vector3
-	var position: Vector3
-	if along_x:
-		size = Vector3(to - from, y_top - y_bottom, _wall)
-		position = Vector3(_center.x + mid, (y_top + y_bottom) * 0.5, _center.z + offset)
-	else:
-		size = Vector3(_wall, y_top - y_bottom, to - from)
-		position = Vector3(_center.x + offset, (y_top + y_bottom) * 0.5, _center.z + mid)
-	_box(
-		parent,
-		"Wall",
-		size,
-		position,
-		# In world space: the pieces round each opening carry on one wall's courses.
-		_material(CONCRETE_COLOR, 0.95, Detail.BLOCK if _block_masonry else Detail.POURED, 0, true),
-		MapInfo.STRUCTURE_LAYER
-	)
 
 
 ## A vent's wire mesh screen across its outer face, which bugs bump into.
@@ -2130,7 +2124,3 @@ func _material(
 		material.set_meta(&"toon_detail_in_world", in_world)
 	_materials[key] = material
 	return material
-
-
-func _wood(along_axis: int) -> StandardMaterial3D:
-	return _material(LUMBER_COLOR, 0.95, Detail.WOOD, along_axis)

@@ -244,7 +244,8 @@ static func _reaches_open_air(
 ) -> bool:
 	var query := PhysicsRayQueryParameters3D.create(from, to, MapInfo.TERRAIN_LAYER)
 	for _look: int in SKY_LOOK_PAST + 1:
-		var hit: Dictionary = space.intersect_ray(query)
+		# A roof or a wall of the terrain's own is no ground: it is looked through.
+		var hit: Dictionary = TerrainStructures.cast_past_structures(space, query)
 		if hit.is_empty():
 			return true
 		if worlds.is_empty():

@@ -271,7 +271,8 @@ static func _reaches_sky(
 		return false
 	var query := PhysicsRayQueryParameters3D.create(from, to, MapInfo.TERRAIN_LAYER)
 	for _look: int in SKY_LOOK_PAST + 1:
-		var hit: Dictionary = space.intersect_ray(query)
+		# A roof or a wall of the terrain's own is no ground: under a house is not underground.
+		var hit: Dictionary = TerrainStructures.cast_past_structures(space, query)
 		if hit.is_empty():
 			return true
 		var collider: Object = hit.get("collider")

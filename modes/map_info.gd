@@ -161,7 +161,14 @@ func ground_hit(position: Vector3) -> Dictionary:
 	var bottom: float = (
 		bounds.position.y - 40.0 if bounds.size != Vector3.ZERO else position.y - 200.0
 	)
-	return _cast(Vector3(position.x, top, position.z), Vector3(position.x, bottom, position.z))
+	var hit: Dictionary = _cast(
+		Vector3(position.x, top, position.z), Vector3(position.x, bottom, position.z)
+	)
+	# A roof or a floor of the terrain's own over the point is not its ground: from the point
+	# down instead.
+	if TerrainStructures.is_structure_hit(hit) and (hit["position"] as Vector3).y > position.y:
+		hit = _cast(position + up_at(position) * 0.5, Vector3(position.x, bottom, position.z))
+	return hit
 
 
 ## Whether earth stands over a point within reach (the terrain's own ground as dug, not a
