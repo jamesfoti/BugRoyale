@@ -507,12 +507,17 @@ func _skirt_solids(terrain: OpenTerrain) -> Array[Dictionary]:
 	var high: float = _floor_y + lap
 	if high <= low:
 		return solids
+	# The skirt reaches down past the sill, into the top of the access hatch: open there too.
+	var hatch: AABB = _crawlspace.get_hatch_hole()
 	for wall: int in 4:
 		var length: float = _rect.size.x if wall < 2 else _rect.size.y
 		var skirt: Array = _on_wall(wall, length, _wall * 0.5, low, high, _wall * 0.25, 0.0)
-		solids.append(
-			TerrainStructures.box(skirt[0], skirt[1], TerrainMaterials.Kind.WOOD, SIDING_COLOR)
+		var piece: Dictionary = TerrainStructures.box(
+			skirt[0], skirt[1], TerrainMaterials.Kind.WOOD, SIDING_COLOR
 		)
+		if hatch.has_volume():
+			piece["holes"] = [hatch]
+		solids.append(piece)
 	return solids
 
 

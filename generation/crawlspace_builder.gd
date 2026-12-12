@@ -654,7 +654,9 @@ func _set_lightning(on: bool) -> void:
 ## the garden's beds, may share the terrain), with room above the map for the floor.
 func _raise_structure() -> void:
 	TerrainStructures.make_room_above(_terrain, get_floor_y() - _center.y + ROOM_ABOVE * _s)
-	_terrain.solids = _terrain.solids + _footings() + _structure_solids()
+	# The piers first: the first solid at a point gives it its tint and material, and each
+	# pier's foot is set into its footing.
+	_terrain.solids = _terrain.solids + _structure_solids() + _footings()
 
 
 ## The crawlspace's structure as the terrain's own solids, so it digs like the ground: the
@@ -984,6 +986,18 @@ func _wall_openings(wall: int, extents: Vector3) -> Array:
 		openings.append([0.0, HATCH_WIDTH * _s, sill_y, wall_top, true])
 	openings.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	return openings
+
+
+## The access hatch's hole through its wall, reaching a further wall's thickness out past each
+## face, so what stands over the wall's outside (the house's skirt) leaves it open too.
+func get_hatch_hole() -> AABB:
+	var along_x: bool = _hatch_wall < 2
+	for opening: Array in _wall_openings(_hatch_wall, _extents()):
+		if bool(opening[4]):
+			var hole: AABB = _opening_box(along_x, _wall_offset(_hatch_wall), opening)
+			var through: Vector3 = Vector3(0.0, 0.0, _wall) if along_x else Vector3(_wall, 0.0, 0.0)
+			return hole.expand(hole.position - through).expand(hole.end + through)
+	return AABB()
 
 
 ## An opening's hole through its wall, a little past both faces.

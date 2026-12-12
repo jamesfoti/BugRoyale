@@ -161,14 +161,12 @@ func ground_hit(position: Vector3) -> Dictionary:
 	var bottom: float = (
 		bounds.position.y - 40.0 if bounds.size != Vector3.ZERO else position.y - 200.0
 	)
-	var hit: Dictionary = _cast(
-		Vector3(position.x, top, position.z), Vector3(position.x, bottom, position.z)
+	# The terrain's own ground, past a roof, a floor, a joist or a bed's wall of its structures
+	# (as when they were meshes on a layer of their own): many callers ask of a column, its
+	# height meaningless.
+	return _cast(
+		Vector3(position.x, top, position.z), Vector3(position.x, bottom, position.z), true
 	)
-	# A roof or a floor of the terrain's own over the point is not its ground: from the point
-	# down instead.
-	if TerrainStructures.is_structure_hit(hit) and (hit["position"] as Vector3).y > position.y:
-		hit = _cast(position + up_at(position) * 0.5, Vector3(position.x, bottom, position.z))
-	return hit
 
 
 ## Whether earth stands over a point within reach (the terrain's own ground as dug, not a
@@ -362,11 +360,13 @@ func is_out_of_bounds(position: Vector3) -> bool:
 	return bounds.size != Vector3.ZERO and position.y < bounds.position.y - 25.0
 
 
-func _cast(from: Vector3, to: Vector3) -> Dictionary:
+func _cast(from: Vector3, to: Vector3, past_structures: bool = false) -> Dictionary:
 	if _space == null:
 		return {}
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.collide_with_areas = false
 	# Terrain only: skip players, bots and hornets (layers 2+).
 	query.collision_mask = TERRAIN_LAYER
+	if past_structures:
+		return TerrainStructures.cast_past_structures(_space, query)
 	return _space.intersect_ray(query)

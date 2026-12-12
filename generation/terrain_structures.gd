@@ -5,8 +5,10 @@ extends RefCounted
 ## (ChunkedTerrainWorld.solids) with a building material (TerrainMaterials.STRUCTURES) and a
 ## tint. The builders hand theirs over before the terrain's first build.
 
-## How many structures a ray looks through (cast_past_structures) before it gives up.
-const STRUCTURES_LOOKED_PAST: int = 8
+## How many structure faces a ray looks past (cast_past_structures) before it gives up: straight
+## down through the house that is a roof, the ceiling, a wall's top, the floor, a beam, a pier
+## and its footing.
+const STRUCTURES_LOOKED_PAST: int = 16
 
 
 ## A box of the terrain's own: `size` round `position` (world), digging as `kind` and drawn

@@ -342,13 +342,22 @@ func _stroke_wait() -> float:
 	return stroke_interval / maxf(_dig_share(), 0.05)
 
 
-## The share of the pickaxe's stroke rate what it is aimed at digs at: the structure's material
-## just inside the surface there, or the ground's (all of it).
+## The share of the pickaxe's stroke rate the bite digs at: that of the hardest structure material
+## it reaches (just inside the surface aimed at, and round the bite), or the ground's (all of
+## it). Aimed at the dirt beside a concrete wall, a bite into the wall still digs as concrete.
 func _dig_share() -> float:
 	if _terrain == null:
 		return 1.0
-	var inside: Vector3 = (_hover_hit.position as Vector3) - (_hover_hit.normal as Vector3) * 0.5
-	return TerrainMaterials.dig_share(_terrain.structure_material_at(inside))
+	var at: Vector3 = _hover_hit.position
+	var reach: float = brush_radius * 0.7
+	var points: Array[Vector3] = [at - (_hover_hit.normal as Vector3) * 0.5]
+	for axis: Vector3 in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+		points.append(at + axis * reach)
+		points.append(at - axis * reach)
+	var share: float = 1.0
+	for point: Vector3 in points:
+		share = minf(share, TerrainMaterials.dig_share(_terrain.structure_material_at(point)))
+	return share
 
 
 ## The block the next click would place or remove, as the terrain's edit dictionary.
