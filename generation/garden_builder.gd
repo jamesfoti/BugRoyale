@@ -1,15 +1,16 @@
 class_name GardenBuilder
 extends Node3D
 ## Builds a backyard vegetable garden over an OpenTerrain lawn: galvanised raised beds with
-## corrugated walls and rounded ends, filled with soil and planted with lettuce, bush beans,
-## peppers and marigolds; wire arch panels and obelisks in the beds; grass tufts across the
+## rounded ends, filled with soil and planted with lettuce, bush beans, peppers and
+## marigolds; wire arch panels and obelisks in the beds; grass tufts across the
 ## lawn; and a house, a chain-link fence and trees beyond the edge for scenery.
 ##
 ## Every size here is a real-world metre, built at structure_scale times that while the bugs
 ## stay their own size (like the crawlspace). At the default 80 a 17-inch bed is a 34 m
-## corrugated wall: climb it (hold forward into it) to reach the soil and the plants on top.
-## Bed walls, rims and soil collide on MapInfo.TERRAIN_LAYER, so ground probes, spawns and the
-## minimap treat a bed top as ground.
+## wall: climb it (hold forward into it) to reach the soil and the plants on top.
+## A bed's wall and its soil are the terrain's own (solids handed over before its first build):
+## they dig like the ground, the wall as sheet metal, and ground probes, spawns and the minimap
+## treat a bed top as ground.
 
 enum Plant { LETTUCE, RED_LETTUCE, BEAN, PEPPER, MARIGOLD, GRASS }
 enum Trellis { NONE, ARCHES, OBELISK }
@@ -58,8 +59,10 @@ const CHAR_COLOR := Color(0.07, 0.06, 0.05)
 const CHARRED_SHAPE := Vector3(0.8, 0.3, 0.8)
 ## The fuel grid's cells, in real metres (about a fire's reach).
 const FUEL_CELL: float = 0.4
-## The lip turned in around the top of a bed, and how far the soil sits below the rim.
-const RIM_LIP: float = 0.03
+## A bed wall's thickness (its rim, which the soil keeps inside), in real metres: sheet metal
+## is a millimetre, but the terrain's voxels need a few to hold a wall; and how far the soil
+## sits below the rim.
+const RIM_LIP: float = 0.0375
 const SOIL_DROP: float = 0.06
 ## Straight segments in each rounded end of a bed's outline.
 const END_SEGMENTS: int = 14
@@ -133,9 +136,6 @@ const TUFT_AREA: float = 512.0 * 512.0
 @export_range(1.0, 200.0, 1.0) var structure_scale: float = 80.0
 ## Bed wall height in real metres (a 17-inch bed).
 @export var bed_height: float = 0.43
-## Corrugation: one rib every rib_pitch metres, bulging rib_depth outward.
-@export var rib_pitch: float = 0.085
-@export var rib_depth: float = 0.008
 ## Grass tufts scattered over the lawn: this many on the whole garden map, or on a region of
 ## TUFT_AREA (more on a bigger one, so a lawn is as thick wherever it is).
 @export var grass_tufts: int = 3000
@@ -231,22 +231,39 @@ func _fill_beds() -> void:
 	layout_rng.seed = _seed_value
 	_beds = lay_out_beds(layout_rng, _bed_yard(), _bed_fits, _bed_count_scale())
 	_laid_out = true
+	# The finishes, dealt now for the walls (build deals the same deck again, from the same seed).
+	_rng.seed = _seed_value + 1
+	_deal_finishes()
 	var solids: Array[Dictionary] = []
 	var footings: Array[Dictionary] = []
-	for bed: Dictionary in _beds:
-		var footprint: Dictionary = _bed_footprint(bed)
+	var rim: float = RIM_LIP * _s
+	var lap: float = TerrainStructures.overlap(terrain)
+	for index: int in _beds.size():
+		var footprint: Dictionary = _bed_footprint(_beds[index])
 		var base: Vector3 = footprint["center"]
 		var soil_top: float = (bed_height - SOIL_DROP) * _s
-		# Out to just inside the outer wall: the mesh chamfers the soil's top corner across the
-		# last 2 m cell before the side, and the lip is 2.4 m wide, so with the side out there
-		# the chamfer hides under the lip and the soil shows flat right up to the inner wall.
-		# The wall's rounded ends are polygons whose flat segments cut inside the true circle
-		# the soil follows, so the inset is that sagitta plus a margin or the soil shows
-		# through the wall between the ribs (it did, on the widest beds). Buried a voxel under
-		# the wall's base so it joins the lawn.
-		var end_radius: float = float(footprint["width"]) * 0.5
-		var sagitta: float = end_radius * (1.0 - cos(PI / (2.0 * END_SEGMENTS)))
-		var wall_inset: float = sagitta + 0.15
+		# The wall: a hollow stadium of sheet metal in the bed's finish, from a little under its
+		# base (so it meets the dirt everywhere) up to the rim. It goes first: the first solid at
+		# a point gives the tint and the material, and the soil reaches into it.
+		var finish: Color = BED_FINISHES[_finishes[index % _finishes.size()]]
+		finish.a = 0.0
+		(
+			solids
+			. append(
+				{
+					"center": base + Vector3.DOWN * 0.5,
+					"half_length": float(footprint["length"]) * 0.5,
+					"radius": float(footprint["width"]) * 0.5,
+					"height": bed_height * _s + 0.5,
+					"along_z": footprint["along_z"],
+					"shell": rim,
+					"material": TerrainMaterials.Kind.SHEET_METAL,
+					"tint": finish,
+				}
+			)
+		)
+		# The soil, up to just under the rim and a little into the wall all round; buried a few
+		# metres under the wall's base so it joins the lawn.
 		var tint: Color = SOIL_COLOR
 		tint.a = 0.0
 		(
@@ -254,8 +271,8 @@ func _fill_beds() -> void:
 			. append(
 				{
 					"center": base + Vector3.DOWN * 2.0,
-					"half_length": float(footprint["length"]) * 0.5 - wall_inset,
-					"radius": float(footprint["width"]) * 0.5 - wall_inset,
+					"half_length": float(footprint["length"]) * 0.5 - rim + lap,
+					"radius": float(footprint["width"]) * 0.5 - rim + lap,
 					"height": soil_top + 2.0,
 					"along_z": footprint["along_z"],
 					"tint": tint,
@@ -657,7 +674,6 @@ func _build_bed(parent: Node3D, bed: Dictionary, number: int) -> void:
 	var width: float = footprint["width"]
 	var along_z: bool = footprint["along_z"]
 	var center: Vector3 = footprint["center"]
-	var outline: Dictionary = _stadium(length, width)
 	_footprints.append(footprint)
 
 	var root := Node3D.new()
@@ -666,20 +682,8 @@ func _build_bed(parent: Node3D, bed: Dictionary, number: int) -> void:
 	root.global_position = center
 	if along_z:
 		root.rotation.y = PI * 0.5
-	var height: float = bed_height * _s
-	# Sink depth plus a little, so the wall reaches the dirt everywhere.
-	var wall_bottom: float = -0.5
-	var finish: String = _finishes[(number - 1) % _finishes.size()]
-	var wall := MeshInstance3D.new()
-	wall.name = "Wall"
-	wall.mesh = _corrugated_wall_mesh(outline, wall_bottom, height, BED_FINISHES[finish])
-	wall.material_override = _material(Color.WHITE, 0.35 if finish == "Zincalume" else 0.55, true)
-	wall.set_meta("finish", finish)
-	root.add_child(wall)
-
-	# The soil itself is terrain (see _fill_beds); plants and trellises stand on its line.
-	var soil_top: float = height - SOIL_DROP * _s
-	_bed_collision(root, outline, wall_bottom, height, soil_top)
+	# The wall and the soil are terrain (see _fill_beds); plants and trellises stand on its line.
+	var soil_top: float = (bed_height - SOIL_DROP) * _s
 	_plant_bed(bed, root, length, width, soil_top)
 	match int(bed["trellis"]):
 		Trellis.ARCHES:
@@ -722,151 +726,11 @@ func _stadium(
 	return {"points": points, "normals": normals}
 
 
-## The corrugated wall: rings of the outline from the bottom to the rim, each pushed out by
-## the rib profile at its height, then a lip turned inward at the top and a short inner wall.
-func _corrugated_wall_mesh(
-	outline: Dictionary, bottom: float, top: float, color: Color
-) -> ArrayMesh:
-	var points: PackedVector2Array = outline["points"]
-	var normals: PackedVector2Array = outline["normals"]
-	var pitch: float = rib_pitch * _s
-	var depth: float = rib_depth * _s
-	var ring_step: float = pitch * 0.25
-	var ring_count: int = maxi(int(ceil((top - bottom) / ring_step)), 2) + 1
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings: Array[PackedVector3Array] = []
-	var ring_normals: Array[PackedVector3Array] = []
-	for ring: int in ring_count:
-		var h: float = lerpf(bottom, top, float(ring) / float(ring_count - 1))
-		var phase: float = TAU * (h - bottom) / pitch
-		var bulge: float = depth * (0.5 - 0.5 * cos(phase))
-		var slope: float = depth * 0.5 * sin(phase) * TAU / pitch
-		var ring_points := PackedVector3Array()
-		var ring_norms := PackedVector3Array()
-		for index: int in points.size():
-			var n: Vector2 = normals[index]
-			ring_points.append(
-				Vector3(points[index].x + n.x * bulge, h, points[index].y + n.y * bulge)
-			)
-			ring_norms.append(Vector3(n.x, -slope, n.y).normalized())
-		rings.append(ring_points)
-		ring_normals.append(ring_norms)
-	for ring: int in ring_count - 1:
-		_stitch_rings(
-			st, rings[ring], rings[ring + 1], ring_normals[ring], ring_normals[ring + 1], color
-		)
-	# Lip and inner wall.
-	var lip: float = RIM_LIP * _s
-	var outer_top: PackedVector3Array = rings[ring_count - 1]
-	var inner_top := PackedVector3Array()
-	var inner_down := PackedVector3Array()
-	var up_norms := PackedVector3Array()
-	var in_norms := PackedVector3Array()
-	for index: int in points.size():
-		var n: Vector2 = normals[index]
-		inner_top.append(Vector3(points[index].x - n.x * lip, top, points[index].y - n.y * lip))
-		inner_down.append(
-			Vector3(
-				points[index].x - n.x * lip, top - SOIL_DROP * _s - 0.5, points[index].y - n.y * lip
-			)
-		)
-		up_norms.append(Vector3.UP)
-		in_norms.append(Vector3(-n.x, 0.0, -n.y))
-	_stitch_rings(st, outer_top, inner_top, up_norms, up_norms, color)
-	_stitch_rings(st, inner_top, inner_down, in_norms, in_norms, color * 0.85)
-	return st.commit()
-
-
-## Triangles between two rings of equal length (closed loops).
-func _stitch_rings(
-	st: SurfaceTool,
-	a: PackedVector3Array,
-	b: PackedVector3Array,
-	na: PackedVector3Array,
-	nb: PackedVector3Array,
-	color: Color
-) -> void:
-	var count: int = a.size()
-	for index: int in count:
-		var next: int = (index + 1) % count
-		_triangle(st, [a[index], b[index], a[next]], [na[index], nb[index], na[next]], color)
-		_triangle(st, [a[next], b[index], b[next]], [na[next], nb[index], nb[next]], color)
-
-
 func _triangle(st: SurfaceTool, points: Array, normals: Array, color: Color) -> void:
 	for index: int in 3:
 		st.set_color(color)
 		st.set_normal(normals[index])
 		st.add_vertex(points[index])
-
-
-## A flat cap over a stadium outline (a fan from the centre), facing up.
-func _cap_mesh(outline: Dictionary, y: float, color: Color) -> ArrayMesh:
-	var points: PackedVector2Array = outline["points"]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var center := Vector3(0.0, y, 0.0)
-	for index: int in points.size():
-		var next: int = (index + 1) % points.size()
-		var a := Vector3(points[index].x, y, points[index].y)
-		var b := Vector3(points[next].x, y, points[next].y)
-		var shade: float = _rng.randf_range(0.9, 1.05)
-		_triangle(st, [center, b, a], [Vector3.UP, Vector3.UP, Vector3.UP], color * shade)
-	return st.commit()
-
-
-## Collision for a bed: a smooth (rib-free) trimesh of the outer wall, the lip and the inner
-## wall, on the terrain layer. The soil is terrain and brings its own.
-func _bed_collision(
-	root: Node3D, outline: Dictionary, bottom: float, top: float, soil_top: float
-) -> void:
-	var points: PackedVector2Array = outline["points"]
-	var normals: PackedVector2Array = outline["normals"]
-	var lip: float = RIM_LIP * _s
-	var faces := PackedVector3Array()
-	var count: int = points.size()
-	for index: int in count:
-		var next: int = (index + 1) % count
-		var p: Vector2 = points[index]
-		var q: Vector2 = points[next]
-		var pn: Vector2 = p - normals[index] * lip
-		var qn: Vector2 = q - normals[next] * lip
-		var quads: Array = [
-			[
-				Vector3(p.x, bottom, p.y),
-				Vector3(p.x, top, p.y),
-				Vector3(q.x, bottom, q.y),
-				Vector3(q.x, top, q.y)
-			],
-			[
-				Vector3(p.x, top, p.y),
-				Vector3(pn.x, top, pn.y),
-				Vector3(q.x, top, q.y),
-				Vector3(qn.x, top, qn.y)
-			],
-			[
-				Vector3(pn.x, top, pn.y),
-				Vector3(pn.x, soil_top - 0.5, pn.y),
-				Vector3(qn.x, top, qn.y),
-				Vector3(qn.x, soil_top - 0.5, qn.y)
-			],
-		]
-		for quad: Array in quads:
-			faces.append_array(
-				PackedVector3Array([quad[0], quad[1], quad[2], quad[2], quad[1], quad[3]])
-			)
-	var body := StaticBody3D.new()
-	body.name = "WallCollider"
-	body.collision_layer = MapInfo.TERRAIN_LAYER
-	body.collision_mask = 0
-	var wall_shape := CollisionShape3D.new()
-	var concave := ConcavePolygonShape3D.new()
-	concave.set_faces(faces)
-	concave.backface_collision = true
-	wall_shape.shape = concave
-	body.add_child(wall_shape)
-	root.add_child(body)
 
 
 func _bed_local_to_world(local: Vector3, along_z: bool) -> Vector3:
