@@ -85,8 +85,8 @@ static var _block_roll_streak: int = 0
 @export_range(1.0, 200.0, 1.0) var structure_scale: float = 100.0
 ## Dirt (mean level) to the top of the joists, in real metres.
 @export var clearance: float = 0.9
-## Rolls the framing grid per match within realistic ranges: beam rows, pier and joist spacing,
-## vent spacing, which wall has the hatch, and the clearance. Off keeps the exports exactly.
+## Rolls the framing grid per match within realistic ranges: beam rows, joist spacing, vent
+## spacing, which wall has the hatch, and the clearance. Off keeps the exports exactly.
 @export var randomize_structure: bool = true
 ## The patch of the terrain under the house, in world x/z. Empty: the whole terrain (the
 ## crawlspace map). The backyard puts the house on one side of the garden's dirt.
@@ -106,11 +106,12 @@ static var _block_roll_streak: int = 0
 @export var joist_depth: float = 0.24
 @export var joist_width: float = 0.04
 @export var joist_spacing: float = 0.4
-## Built-up beams under the joists, on piers: a tapered concrete block with a 4x4 post.
+## Built-up beams under the joists, on piers: a tapered concrete block with a 4x4 post, every
+## 5 ft (centre to centre) along a beam. Not rolled: piers any closer look crowded.
 @export var girder_rows: int = 2
 @export var girder_depth: float = 0.24
 @export var girder_width: float = 0.09
-@export var pier_spacing: float = 1.2
+@export var pier_spacing: float = 1.524
 ## Pier block footprint at the dirt, its top, its height, and the post on it.
 @export var pier_size: float = 0.45
 @export var pier_block_top: float = 0.28
@@ -370,7 +371,6 @@ func _roll_layout() -> void:
 	_clearance = clearance
 	if randomize_structure:
 		_girder_rows = [1, 2, 2, 3][_rng.randi() % 4]
-		_pier_spacing = _rng.randf_range(1.0, 1.6) * _s
 		_joist_spacing = (0.4 if _rng.randf() < 0.8 else 0.3) * _s
 		_vent_spacing = _rng.randf_range(1.4, 2.4)
 		_hatch_wall = _rng.randi() % 4
