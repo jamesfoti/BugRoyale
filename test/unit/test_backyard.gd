@@ -283,3 +283,26 @@ func test_a_dig_clears_only_the_plants_it_left_hanging_within_its_reach() -> voi
 	assert_eq((transforms[0] as Transform3D).basis.x, Vector3.ZERO, "hanging in reach: cleared")
 	assert_ne((transforms[1] as Transform3D).basis.x, Vector3.ZERO, "on the ground: kept")
 	assert_ne((transforms[2] as Transform3D).basis.x, Vector3.ZERO, "out of reach: kept")
+
+
+func test_the_house_stands_in_the_middle_with_the_same_yard_on_every_side() -> void:
+	var chunk: float = 16.0
+	var middle := Vector2(24.0, -40.0)
+	for size: Vector2 in [Vector2(560.0, 600.0), Vector2(640.0, 1160.0), Vector2(613.0, 877.0)]:
+		for yard: float in [HouseBuilder.YARD_MIN * 80.0, HouseBuilder.YARD_MAX * 80.0]:
+			var lot: Dictionary = HouseBuilder.lay_out_lot(size, yard, chunk, middle)
+			var house: Rect2 = lot["house"]
+			var map_size := Vector2(lot["chunks"]) * chunk
+			var map := Rect2(middle - map_size * 0.5, map_size)
+			assert_almost_eq(house.get_center(), middle, Vector2.ONE * 0.001, "in the middle")
+			var sides: Array[float] = [
+				house.position.x - map.position.x,
+				map.end.x - house.end.x,
+				house.position.y - map.position.y,
+				map.end.y - house.end.y,
+			]
+			assert_almost_eq(sides[0], sides[1], 0.001, "front and back match")
+			assert_almost_eq(sides[2], sides[3], 0.001, "the two ends match")
+			assert_lt(absf(sides[0] - sides[2]), chunk * 0.5 + 0.001, "across: within half a chunk")
+			for side: float in sides:
+				assert_gte(side, yard - 0.001, "at least the yard")
