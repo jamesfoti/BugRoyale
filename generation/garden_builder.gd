@@ -809,7 +809,8 @@ func _queue_plant(kind: Plant, transform: Transform3D, tint: Color) -> void:
 	planting["colors"].append(tint)
 
 
-## One MultiMesh per plant kind, so a whole garden is a handful of draw calls.
+## One MultiMesh per plant kind a tile of ground (TiledMultiMesh): a handful of draw calls
+## where the camera looks, none for the tiles out of sight.
 func _commit_plantings() -> void:
 	var plants := Node3D.new()
 	plants.name = "Plants"
@@ -820,21 +821,16 @@ func _commit_plantings() -> void:
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for kind: int in _plantings:
 		var planting: Dictionary = _plantings[kind]
-		var multimesh := MultiMesh.new()
-		multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		multimesh.use_colors = true
-		multimesh.mesh = planting["mesh"]
-		multimesh.instance_count = planting["transforms"].size()
-		for index: int in multimesh.instance_count:
-			multimesh.set_instance_transform(index, planting["transforms"][index])
-			multimesh.set_instance_color(index, planting["colors"][index])
-		var instance := MultiMeshInstance3D.new()
-		instance.name = Plant.keys()[kind].capitalize()
-		instance.multimesh = multimesh
-		instance.material_override = material
-		plants.add_child(instance)
+		var tiled: TiledMultiMesh = TiledMultiMesh.build(
+			plants,
+			Plant.keys()[kind].capitalize(),
+			planting["mesh"],
+			planting["transforms"],
+			planting["colors"],
+			material
+		)
 		_drawn_plants.append(
-			[multimesh, planting["transforms"], StringName(String(Plant.keys()[kind]).to_lower())]
+			[tiled, planting["transforms"], StringName(String(Plant.keys()[kind]).to_lower())]
 		)
 
 
@@ -1235,25 +1231,18 @@ func _build_lawn() -> void:
 			Plant.GRASS, Transform3D(basis, spot), Color.WHITE * _rng.randf_range(0.85, 1.0)
 		)
 		placed += 1
-	# The lawn joins the garden's planting node (one more MultiMesh).
+	# The lawn joins the garden's planting node (one more kind, tiled).
 	var plants: Node3D = get_node("Plants")
 	var planting: Dictionary = _plantings[Plant.GRASS]
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.use_colors = true
-	multimesh.mesh = planting["mesh"]
-	multimesh.instance_count = planting["transforms"].size()
-	for index: int in multimesh.instance_count:
-		multimesh.set_instance_transform(index, planting["transforms"][index])
-		multimesh.set_instance_color(index, planting["colors"][index])
-	var instance := MultiMeshInstance3D.new()
-	instance.name = "Lawn"
-	instance.multimesh = multimesh
-	instance.material_override = (
+	var tiled: TiledMultiMesh = TiledMultiMesh.build(
+		plants,
+		"Lawn",
+		planting["mesh"],
+		planting["transforms"],
+		planting["colors"],
 		plants.get_child(0).material_override if plants.get_child_count() > 0 else null
 	)
-	plants.add_child(instance)
-	_drawn_plants.append([multimesh, planting["transforms"], &"grass"])
+	_drawn_plants.append([tiled, planting["transforms"], &"grass"])
 	if not _terrain.brush_applied.is_connected(_on_brush_applied):
 		_terrain.brush_applied.connect(_on_brush_applied)
 
@@ -1289,7 +1278,8 @@ func _clear_if_hanging(drawn_index: int, index: int, world_position: Vector3, re
 	# Kept here too: a cleared plant is skipped by the next dig.
 	transform = Transform3D(Basis.from_scale(Vector3.ZERO), transform.origin)
 	transforms[index] = transform
-	(drawn[0] as MultiMesh).set_instance_transform(index, transform)
+	# A MultiMesh or a TiledMultiMesh: both take an instance's number.
+	drawn[0].set_instance_transform(index, transform)
 	if _fuel != null:
 		_fuel.spend(Vector2i(drawn_index, index))
 	Crops.report_destroyed(get_tree(), drawn[2], transform.origin)
@@ -1318,7 +1308,7 @@ func _file_fuel() -> void:
 	_burnt.clear()
 	for drawn_index: int in _drawn_plants.size():
 		var drawn: Array = _drawn_plants[drawn_index]
-		var shape: AABB = (drawn[0] as MultiMesh).mesh.get_aabb()
+		var shape: AABB = (drawn[0].mesh as Mesh).get_aabb()
 		var transforms: Array = drawn[1]
 		for index: int in transforms.size():
 			var transform: Transform3D = transforms[index]
@@ -1348,7 +1338,7 @@ func burn_fuel(key: Variant) -> void:
 		return
 	var place: Vector2i = key
 	var drawn: Array = _drawn_plants[place.x]
-	var multimesh: MultiMesh = drawn[0]
+	var multimesh: Variant = drawn[0]
 	var transforms: Array = drawn[1]
 	var transform: Transform3D = transforms[place.y]
 	transform.basis = transform.basis * Basis.from_scale(CHARRED_SHAPE)
