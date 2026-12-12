@@ -50,15 +50,20 @@ func test_every_element_is_in_the_table_once() -> void:
 		assert_eq(TerrainMaterials.vertex_color(kind).a, 0.0, "%s draws as placed" % name)
 
 
-func test_placeable_is_the_grounds_then_the_elements() -> void:
+func test_placeable_is_the_grounds_the_building_materials_then_the_elements() -> void:
+	var grounds: int = TerrainMaterials.GROUNDS.size()
+	var structures: int = TerrainMaterials.STRUCTURES.size()
 	assert_eq(
 		TerrainMaterials.PLACEABLE.size(),
-		TerrainMaterials.GROUNDS.size() + TerrainMaterials.ELEMENT_KINDS.size()
+		grounds + structures + TerrainMaterials.ELEMENT_KINDS.size()
 	)
 	assert_eq(TerrainMaterials.PLACEABLE[0], TerrainMaterials.Kind.NATURAL)
-	assert_eq(
-		TerrainMaterials.PLACEABLE[TerrainMaterials.GROUNDS.size()], TerrainMaterials.Kind.LITHIUM
-	)
+	assert_eq(TerrainMaterials.PLACEABLE[grounds], TerrainMaterials.Kind.WOOD)
+	assert_eq(TerrainMaterials.PLACEABLE[grounds + structures], TerrainMaterials.Kind.LITHIUM)
+	for kind: TerrainMaterials.Kind in TerrainMaterials.STRUCTURES:
+		assert_eq(TerrainMaterials.vertex_color(kind).a, 0.0, "%s draws as placed" % kind)
+		assert_lt(TerrainMaterials.dig_share(kind), 1.0, "%s is harder than dirt" % kind)
+	assert_eq(TerrainMaterials.dig_share(TerrainMaterials.Kind.DIRT), 1.0)
 	assert_eq(TerrainMaterials.PLACEABLE[-1], TerrainMaterials.Kind.URANIUM)
 
 

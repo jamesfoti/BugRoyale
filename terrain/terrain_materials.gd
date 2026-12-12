@@ -8,8 +8,9 @@ extends RefCounted
 ## native in it (so no gases, nothing made only in a reactor, nothing only ever refined as a
 ## by-product of another ore). Each element lies in pockets within the stone from a depth of
 ## its own, the common ones near the surface and the precious ones at the bottom, and is built
-## with like any other material once in hand. Order matters: kinds are saved to disk as their
-## number, so new kinds go on the end.
+## with like any other material once in hand. Last come the building materials, which only the
+## structures are made of (a house's wood, a pier's concrete): dug out of them, they build like
+## the rest. Order matters: kinds are saved to disk as their number, so new kinds go on the end.
 
 enum Kind {
 	NATURAL,
@@ -60,6 +61,12 @@ enum Kind {
 	BISMUTH,
 	THORIUM,
 	URANIUM,
+	WOOD,
+	CONCRETE,
+	BRICK,
+	DRYWALL,
+	SHINGLES,
+	SHEET_METAL,
 }
 
 ## The common grounds, in inventory order; NATURAL first so "add terrain" keeps working.
@@ -70,6 +77,16 @@ const GROUNDS: Array[Kind] = [
 	Kind.SAND,
 	Kind.CLAY,
 	Kind.GRAVEL,
+]
+
+## What the structures are built of, in inventory order.
+const STRUCTURES: Array[Kind] = [
+	Kind.WOOD,
+	Kind.CONCRETE,
+	Kind.BRICK,
+	Kind.DRYWALL,
+	Kind.SHINGLES,
+	Kind.SHEET_METAL,
 ]
 
 ## Every element, in atomic-number order (the order of the periodic table).
@@ -118,9 +135,9 @@ const ELEMENT_KINDS: Array[Kind] = [
 	Kind.URANIUM,
 ]
 
-## Placeable kinds in inventory order: the grounds, then the elements (untyped: joining two
-## typed arrays yields an Array[int], which a typed constant refuses).
-const PLACEABLE: Array = GROUNDS + ELEMENT_KINDS
+## Placeable kinds in inventory order: the grounds, the building materials, then the elements
+## (untyped: joining typed arrays yields an Array[int], which a typed constant refuses).
+const PLACEABLE: Array = GROUNDS + STRUCTURES + ELEMENT_KINDS
 
 ## Where in the ground each element lies, as metres below the surface it starts at. The depths
 ## are the four bands of a map three chunks (about thirty metres) deep: the topsoil's floor,
@@ -484,6 +501,12 @@ const _NAMES: Dictionary = {
 	Kind.SAND: "Sand",
 	Kind.CLAY: "Clay",
 	Kind.GRAVEL: "Gravel",
+	Kind.WOOD: "Wood",
+	Kind.CONCRETE: "Concrete",
+	Kind.BRICK: "Brick",
+	Kind.DRYWALL: "Drywall",
+	Kind.SHINGLES: "Shingles",
+	Kind.SHEET_METAL: "Sheet metal",
 }
 
 const _COLORS: Dictionary = {
@@ -492,6 +515,23 @@ const _COLORS: Dictionary = {
 	Kind.SAND: Color(0.86, 0.78, 0.54),
 	Kind.CLAY: Color(0.72, 0.42, 0.30),
 	Kind.GRAVEL: Color(0.58, 0.55, 0.50),
+	Kind.WOOD: Color(0.62, 0.45, 0.28),
+	Kind.CONCRETE: Color(0.66, 0.65, 0.62),
+	Kind.BRICK: Color(0.62, 0.30, 0.22),
+	Kind.DRYWALL: Color(0.90, 0.89, 0.85),
+	Kind.SHINGLES: Color(0.30, 0.30, 0.32),
+	Kind.SHEET_METAL: Color(0.70, 0.72, 0.74),
+}
+
+## How much of a dig each building material gives up: the share of the brush's radius one
+## stroke takes out of it (the grounds and the elements give it all).
+const _DIG_SHARES: Dictionary = {
+	Kind.WOOD: 0.7,
+	Kind.CONCRETE: 0.45,
+	Kind.BRICK: 0.55,
+	Kind.DRYWALL: 0.9,
+	Kind.SHINGLES: 0.8,
+	Kind.SHEET_METAL: 0.4,
 }
 
 
@@ -502,6 +542,12 @@ static func display_name(kind: Kind) -> String:
 	if is_element(kind):
 		return String(Kind.keys()[kind]).capitalize()
 	return "Terrain"
+
+
+## The share of the brush's radius a stroke digs out of this kind: under 1 for the harder
+## building materials.
+static func dig_share(kind: Kind) -> float:
+	return float(_DIG_SHARES.get(kind, 1.0))
 
 
 ## True for the kinds that are chemical elements rather than common ground.

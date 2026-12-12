@@ -62,6 +62,9 @@ public:
 	// reach ground is kept before it is freed, and how long a spawn's ask holds ground.
 	static constexpr double SURFACE_BODY = 32.0;
 	static constexpr double SURFACE_KEEP = 96.0;
+	// A column's band reaches this far over its highest ground (and over any solid standing on
+	// it, or any edit): the sky over that stands nowhere, however tall the map.
+	static constexpr double SKY_MARGIN = 48.0;
 	// Round other bodies ground is kept only this far past their reach (a wandering body with
 	// the player's margin left a trail of kept ground behind it).
 	static constexpr double SURFACE_BODY_KEEP = 32.0;
@@ -174,6 +177,9 @@ public:
 	void end_continuous_edit();
 	void prepare_edit_around(const Vector3 &world_position, double radius);
 	bool is_solid_at(const Vector3 &world_position);
+	// The TerrainMaterials kind of the structure (a solid with a "material") at a point; 0 for
+	// none: how hard it is to dig.
+	int structure_material_at(const Vector3 &p_world_position);
 	double density_at(const Vector3 &world_position, const Variant &sample_cache = Variant());
 	bool can_edit_at(const Vector3 &world_position) const;
 	void apply_brush(const Vector3 &world_position, double radius, bool add_solid, int material = 0);
@@ -367,6 +373,8 @@ protected:
 	// with surface streaming how many of the band's chunks do not stand.
 	std::vector<int> band_floor;
 	std::vector<int> band_missing;
+	// And it stops under this layer: the sky over the ground and the solids on it is left out.
+	LocalVector<int> band_top;
 	// The surface band is wanted and kept by whole columns (a chunk each would be tens of
 	// thousands of entries every look): how near its nearest asker wants a column (INF: not
 	// wanted), and whether any keeps it.
@@ -435,6 +443,12 @@ protected:
 	void update_collision_reach();
 	bool surface_streaming() const;
 	void note_band(const Vector3i &chunk_coordinate, int change);
+	// The layer a column's band stops under (the grid's top without surface streaming).
+	int band_top_of(int p_index) const;
+	// Raises the band's top over the columns under `p_box` to stand above it: built up there.
+	void raise_band_top(const AABB &p_box);
+	// The same over every voxel the edits made solid (a saved world's building).
+	void raise_band_top_over_edits();
 	double surface_built_reach(const Vector3 &world_position) const;
 	void free_streamed_chunk(const Vector3i &chunk_coordinate);
 	void fill_stream();

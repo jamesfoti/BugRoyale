@@ -265,7 +265,11 @@ ChunkedTerrainWorld::CoordSet ChunkedTerrainWorld::play_ground() {
 }
 
 void ChunkedTerrainWorld::add_surface_band(const Vector2i &column, CoordSet &out) const {
-	for (int chunk_y = streamed_below(column); chunk_y < world_build_grid.y; chunk_y++) {
+	int top = world_build_grid.y;
+	if (surface_streaming() && column.x >= 0 && column.y >= 0 && column.x < stream_grid.x && column.y < stream_grid.z) {
+		top = MIN(top, band_top_of(column.x + column.y * stream_grid.x));
+	}
+	for (int chunk_y = streamed_below(column); chunk_y < top; chunk_y++) {
 		Vector3i chunk_coordinate(column.x, chunk_y, column.y);
 		if (!deep.count(chunk_coordinate)) {
 			out.insert(chunk_coordinate);
@@ -342,6 +346,7 @@ void ChunkedTerrainWorld::mark_deep_chunks(const Ref<TerrainSettings> &settings,
 	stream_floor.clear();
 	band_floor.clear();
 	band_missing.clear();
+	band_top.clear();
 	stream_grid = grid;
 	Ref<WorldDensity> density = _get_bake_density();
 	if (!density->open_terrain_enabled || grid.y < 2) {
@@ -354,16 +359,23 @@ void ChunkedTerrainWorld::mark_deep_chunks(const Ref<TerrainSettings> &settings,
 	}
 	double extent = settings->chunk_world_size;
 	Vector3 origin = get_global_position() + _chunk_corner_local(Vector3i(), settings);
+	// Each column's highest ground, column_x major as the loop goes.
+	LocalVector<double> tops;
 	for (int column_x = 0; column_x < grid.x; column_x++) {
 		for (int column_z = 0; column_z < grid.z; column_z++) {
 			double lowest = tmath::INF_D;
+			double highest = -tmath::INF_D;
 			for (int sample_x = 0; sample_x < 3; sample_x++) {
 				for (int sample_z = 0; sample_z < 3; sample_z++) {
-					lowest = tmath::mind(lowest,
-							density->sample_open_terrain_height(
-									(double)origin.x + ((double)column_x + 0.5 * (double)sample_x) * extent,
-									(double)origin.z + ((double)column_z + 0.5 * (double)sample_z) * extent));
+					double height = density->sample_open_terrain_height(
+							(double)origin.x + ((double)column_x + 0.5 * (double)sample_x) * extent,
+							(double)origin.z + ((double)column_z + 0.5 * (double)sample_z) * extent);
+					lowest = tmath::mind(lowest, height);
+					highest = tmath::maxd(highest, height);
 				}
+			}
+			if (surface) {
+				tops.push_back(highest);
 			}
 			int streamed = 0;
 			for (int chunk_y = 0; chunk_y < grid.y; chunk_y++) {
@@ -385,9 +397,23 @@ void ChunkedTerrainWorld::mark_deep_chunks(const Ref<TerrainSettings> &settings,
 		// underground's reach.
 		band_floor = floors;
 		band_missing.assign(grid.x * grid.z, 0);
-		for (int index = 0; index < grid.x * grid.z; index++) {
-			band_missing[index] = grid.y - band_floor[index];
+		band_top.resize(grid.x * grid.z);
+		for (int column_x = 0; column_x < grid.x; column_x++) {
+			for (int column_z = 0; column_z < grid.z; column_z++) {
+				int index = column_x + column_z * grid.x;
+				double reach = tops[column_x * grid.z + column_z] + SKY_MARGIN - (double)origin.y;
+				band_top[index] = CLAMP((int)std::ceil(reach / extent), band_floor[index], grid.y);
+				band_missing[index] = band_top[index] - band_floor[index];
+			}
 		}
+		// The solids standing over a column (a house's walls and roof) lift its band's top.
+		for (int index = 0; index < settings->solids.size(); index++) {
+			AABB box = WorldDensity::solid_bounds(settings->solids[index]);
+			box.size.y += (real_t)SKY_MARGIN;
+			raise_band_top(box);
+		}
+		// And what was built up before (a saved world's edits).
+		raise_band_top_over_edits();
 		stream_floor.assign(grid.x * grid.z, grid.y);
 		return;
 	}
@@ -679,8 +705,52 @@ void ChunkedTerrainWorld::note_band(const Vector3i &chunk_coordinate, int change
 		return;
 	}
 	int index = chunk_coordinate.x + chunk_coordinate.z * stream_grid.x;
-	if (chunk_coordinate.y >= band_floor[index]) {
+	if (chunk_coordinate.y >= band_floor[index] && chunk_coordinate.y < band_top_of(index)) {
 		band_missing[index] += change;
+	}
+}
+
+void ChunkedTerrainWorld::raise_band_top_over_edits() {
+	if (band_top.is_empty() || edits.is_null()) {
+		return;
+	}
+	for (const auto &entry : edits->overrides) {
+		if (entry.second >= iso_level) {
+			continue;
+		}
+		Vector3 at = edits->key_to_world(entry.first);
+		raise_band_top(AABB(at, Vector3(0, (real_t)SKY_MARGIN, 0)));
+	}
+}
+
+int ChunkedTerrainWorld::band_top_of(int p_index) const {
+	if (p_index < 0 || p_index >= (int)band_top.size()) {
+		return stream_grid.y;
+	}
+	return band_top[p_index];
+}
+
+void ChunkedTerrainWorld::raise_band_top(const AABB &p_box) {
+	if (band_top.is_empty() || stream_grid.x <= 0 || stream_grid.z <= 0) {
+		return;
+	}
+	double extent = chunk_size;
+	Vector3 corner = _grid_corner();
+	int low_x = MAX(tmath::floori(((double)p_box.position.x - (double)corner.x) / extent), 0);
+	int high_x = MIN(tmath::floori(((double)p_box.get_end().x - (double)corner.x) / extent), stream_grid.x - 1);
+	int low_z = MAX(tmath::floori(((double)p_box.position.z - (double)corner.z) / extent), 0);
+	int high_z = MIN(tmath::floori(((double)p_box.get_end().z - (double)corner.z) / extent), stream_grid.z - 1);
+	int top = CLAMP((int)std::ceil(((double)p_box.get_end().y - (double)corner.y) / extent), 0, stream_grid.y);
+	for (int column_z = low_z; column_z <= high_z; column_z++) {
+		for (int column_x = low_x; column_x <= high_x; column_x++) {
+			int index = column_x + column_z * stream_grid.x;
+			if (band_top[index] >= top) {
+				continue;
+			}
+			// The layers added are missing until they stand (none of them can yet).
+			band_missing[index] += top - band_top[index];
+			band_top[index] = top;
+		}
 	}
 }
 
@@ -849,7 +919,7 @@ void ChunkedTerrainWorld::look_for_streamed_chunks() {
 				if (band_missing[index] <= 0 || column_want[index] == tmath::INF_D) {
 					continue;
 				}
-				for (int chunk_y = band_floor[index]; chunk_y < stream_grid.y; chunk_y++) {
+				for (int chunk_y = band_floor[index]; chunk_y < band_top_of(index); chunk_y++) {
 					Vector3i chunk_coordinate(column_x, chunk_y, column_z);
 					if (stream_loaded.count(chunk_coordinate) || stream_inflight.count(chunk_coordinate)) {
 						continue;
@@ -950,7 +1020,7 @@ void ChunkedTerrainWorld::update_collision_reach() {
 		}
 		int column_x = index % stream_grid.x;
 		int column_z = index / stream_grid.x;
-		for (int chunk_y = band_floor[index]; chunk_y < stream_grid.y && added < COLLISION_ADDS_PER_LOOK; chunk_y++) {
+		for (int chunk_y = band_floor[index]; chunk_y < band_top_of(index) && added < COLLISION_ADDS_PER_LOOK; chunk_y++) {
 			Vector3i chunk_coordinate(column_x, chunk_y, column_z);
 			if (!stream_loaded.count(chunk_coordinate) || inflight_chunk_coordinates.count(chunk_coordinate) ||
 					pending_rebuilds.count(chunk_coordinate) || !chunk_lacks_collision(chunk_coordinate)) {
@@ -1154,7 +1224,7 @@ void ChunkedTerrainWorld::reset_stream() {
 	collided.clear();
 	column_collide.clear();
 	for (size_t index = 0; index < band_floor.size() && index < band_missing.size(); index++) {
-		band_missing[index] = stream_grid.y - band_floor[index];
+		band_missing[index] = band_top_of((int)index) - band_floor[index];
 	}
 }
 
@@ -1444,6 +1514,11 @@ bool ChunkedTerrainWorld::is_solid_at(const Vector3 &world_position) {
 	return density_at(world_position) < iso_level;
 }
 
+int ChunkedTerrainWorld::structure_material_at(const Vector3 &p_world_position) {
+	Ref<WorldDensity> density = _get_bake_density();
+	return density.is_valid() ? density->structure_material_at(p_world_position) : 0;
+}
+
 double ChunkedTerrainWorld::density_at(const Vector3 &world_position, const Variant &cache_argument) {
 	// A caller's dictionary is filled as it goes (it shares it across calls); without one, a
 	// fresh one (a bound default would be one dictionary shared by every call).
@@ -1531,7 +1606,7 @@ bool ChunkedTerrainWorld::apply_edit(Dictionary edit) {
 	Ref<WorldDensity> density = _get_bake_density();
 	WorldDensity *d = density.ptr();
 	TerrainEdits::DensityFn procedural = [d](const Vector3 &p) -> double { return d->evaluate(p, true); };
-	TerrainEdits::MaterialFn natural = [d](const Vector3 &p, double value) -> int { return d->ground_material(p, value); };
+	TerrainEdits::MaterialFn natural = [d](const Vector3 &p, double value) -> int { return d->dug_material(p, value); };
 	bool changed;
 	double reach;
 	if (String(edit.get("kind", "sphere")) == "box") {
@@ -1545,6 +1620,9 @@ bool ChunkedTerrainWorld::apply_edit(Dictionary edit) {
 	}
 	if (!changed) {
 		return false;
+	}
+	if (add_solid) {
+		raise_band_top(AABB(position - Vector3(1, 1, 1) * (real_t)reach, Vector3(2, 2, 2) * (real_t)reach));
 	}
 	edit["removed"] = edits->last_removed.duplicate();
 	edit["added"] = edits->last_added;
@@ -1599,6 +1677,7 @@ void ChunkedTerrainWorld::import_edit_state(const Dictionary &state) {
 	if (bounds.size == Vector3()) {
 		return;
 	}
+	raise_band_top_over_edits();
 	for (const Vector3i &chunk_coordinate : _get_chunk_coordinates_intersecting_aabb(bounds)) {
 		_queue_chunk_rebuild(chunk_coordinate, AABB());
 	}
@@ -2330,6 +2409,7 @@ void ChunkedTerrainWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("end_continuous_edit"), &ChunkedTerrainWorld::end_continuous_edit);
 	ClassDB::bind_method(D_METHOD("prepare_edit_around", "world_position", "radius"), &ChunkedTerrainWorld::prepare_edit_around);
 	ClassDB::bind_method(D_METHOD("is_solid_at", "world_position"), &ChunkedTerrainWorld::is_solid_at);
+	ClassDB::bind_method(D_METHOD("structure_material_at", "world_position"), &ChunkedTerrainWorld::structure_material_at);
 	ClassDB::bind_method(D_METHOD("density_at", "world_position", "sample_cache"), &ChunkedTerrainWorld::density_at, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("can_edit_at", "world_position"), &ChunkedTerrainWorld::can_edit_at);
 	ClassDB::bind_method(D_METHOD("apply_brush", "world_position", "radius", "add_solid", "material"), &ChunkedTerrainWorld::apply_brush, DEFVAL(0));

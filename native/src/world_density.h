@@ -15,25 +15,49 @@
 
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/random_number_generator.hpp>
+#include <godot_cpp/templates/local_vector.hpp>
+#include <godot_cpp/variant/basis.hpp>
+#include <godot_cpp/variant/plane.hpp>
 
 #include <vector>
 
 namespace godot {
 
+// A solid the terrain is made of besides its ground, from a Dictionary:
+// - a stadium (the default): "center" (the middle of its foot), "half_length", "radius",
+//   "height", "along_z"; with "shell" (metres) only a wall that thick inside its rim stands;
+// - a box: "half_extents" (Vector3) round "center" (its middle), turned by "basis" if given.
+// Either may be cut by "planes" (Array of Plane, world space): nothing stands on a plane's
+// positive side; and have "holes" (Array of AABB, world space) cut through it: a wall's doors
+// and windows. "ground": of the map's own ground. "tint": its colour (alpha 0 for a flat one).
+// "material": the TerrainMaterials kind it digs as (a house's wood, a pier's concrete).
 struct SolidShape {
+	enum Shape {
+		STADIUM,
+		BOX,
+	};
+
+	Shape shape = STADIUM;
 	Vector3 center;
 	double half_length = 0.0;
 	double radius = 0.0;
 	double height = 0.0;
+	double shell = 0.0;
 	bool along_z = false;
+	Vector3 half_extents;
+	bool turned = false;
+	Basis inverse_basis;
+	LocalVector<Plane> planes;
+	LocalVector<AABB> holes;
 	bool ground = false;
 	bool has_tint = false;
 	Color tint;
+	int material = 0;
 	AABB bounds;
 	Dictionary source;
 
-	static SolidShape from(const Dictionary &data);
-	double sdf(const Vector3 &world_pos) const;
+	static SolidShape from(const Dictionary &p_data);
+	double sdf(const Vector3 &p_world_pos) const;
 };
 
 class WorldDensity : public RefCounted {
@@ -147,10 +171,14 @@ public:
 	double solids_sdf(const Vector3 &world_pos) const;
 	const SolidShape *solid_shape_at(const Vector3 &world_pos) const;
 	Dictionary solid_at(const Vector3 &world_pos) const;
+	// The kind a solid at this point digs as (its "material"); 0 where there is none.
+	int structure_material_at(const Vector3 &p_world_pos) const;
 
 	// Materials and tints.
 	int natural_material(const Vector3 &world_position, double density_value);
 	int ground_material(const Vector3 &world_position, double density_value);
+	// What a dig takes out here: a structure's own material, or the ground's.
+	int dug_material(const Vector3 &p_world_position, double p_density_value);
 	double depth_below_surface(const Vector3 &world_position, double density_value) const;
 	Color natural_tint(const Vector3 &world_position, double density_value);
 	int ore_at(const Vector3 &world_position, double depth) const;

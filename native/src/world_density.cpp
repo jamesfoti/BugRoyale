@@ -7,31 +7,73 @@ namespace godot {
 
 // --- Solids -----------------------------------------------------------------------------------
 
-SolidShape SolidShape::from(const Dictionary &data) {
+SolidShape SolidShape::from(const Dictionary &p_data) {
 	SolidShape shape;
-	shape.source = data;
-	shape.center = data.get("center", Vector3());
-	shape.half_length = (double)data.get("half_length", 0.0);
-	shape.radius = (double)data.get("radius", 0.0);
-	shape.height = (double)data.get("height", 0.0);
-	shape.along_z = (bool)data.get("along_z", false);
-	shape.ground = (bool)data.get("ground", false);
-	shape.has_tint = data.has("tint");
-	if (shape.has_tint) {
-		shape.tint = data["tint"];
+	shape.source = p_data;
+	shape.center = p_data.get("center", Vector3());
+	if (p_data.has("half_extents")) {
+		shape.shape = BOX;
+		shape.half_extents = p_data["half_extents"];
+		if (p_data.has("basis")) {
+			shape.turned = true;
+			shape.inverse_basis = ((Basis)p_data["basis"]).orthonormalized().transposed();
+		}
 	}
-	shape.bounds = WorldDensity::solid_bounds(data);
+	shape.half_length = (double)p_data.get("half_length", 0.0);
+	shape.radius = (double)p_data.get("radius", 0.0);
+	shape.height = (double)p_data.get("height", 0.0);
+	shape.shell = (double)p_data.get("shell", 0.0);
+	shape.along_z = (bool)p_data.get("along_z", false);
+	Array planes = p_data.get("planes", Array());
+	for (int index = 0; index < planes.size(); index++) {
+		shape.planes.push_back((Plane)planes[index]);
+	}
+	Array holes = p_data.get("holes", Array());
+	for (int index = 0; index < holes.size(); index++) {
+		shape.holes.push_back((AABB)holes[index]);
+	}
+	shape.ground = (bool)p_data.get("ground", false);
+	shape.has_tint = p_data.has("tint");
+	if (shape.has_tint) {
+		shape.tint = p_data["tint"];
+	}
+	shape.material = (int)p_data.get("material", 0);
+	shape.bounds = WorldDensity::solid_bounds(p_data);
 	return shape;
 }
 
-double SolidShape::sdf(const Vector3 &world_pos) const {
-	Vector3 local = world_pos - center;
-	double along = along_z ? local.z : local.x;
-	double across = along_z ? local.x : local.z;
-	double straight = tmath::maxd(std::abs(along) - (half_length - radius), 0.0);
-	double sideways = (double)Vector2((real_t)straight, (real_t)across).length() - radius;
-	double vertical = std::abs((double)local.y - height * 0.5) - height * 0.5;
-	return tmath::maxd(sideways, vertical);
+double SolidShape::sdf(const Vector3 &p_world_pos) const {
+	Vector3 local = p_world_pos - center;
+	double value;
+	if (shape == BOX) {
+		if (turned) {
+			local = inverse_basis.xform(local);
+		}
+		Vector3 outside = local.abs() - half_extents;
+		value = (double)outside.max(Vector3()).length() +
+				tmath::mind(tmath::maxd((double)outside.x, tmath::maxd((double)outside.y, (double)outside.z)), 0.0);
+	} else {
+		double along = along_z ? local.z : local.x;
+		double across = along_z ? local.x : local.z;
+		double straight = tmath::maxd(std::abs(along) - (half_length - radius), 0.0);
+		double sideways = (double)Vector2((real_t)straight, (real_t)across).length() - radius;
+		if (shell > 0.0) {
+			sideways = tmath::maxd(sideways, -sideways - shell);
+		}
+		double vertical = std::abs((double)local.y - height * 0.5) - height * 0.5;
+		value = tmath::maxd(sideways, vertical);
+	}
+	for (uint32_t index = 0; index < planes.size(); index++) {
+		value = tmath::maxd(value, (double)planes[index].distance_to(p_world_pos));
+	}
+	for (uint32_t index = 0; index < holes.size(); index++) {
+		Vector3 half = holes[index].size * 0.5f;
+		Vector3 outside = (p_world_pos - holes[index].get_center()).abs() - half;
+		double hole = (double)outside.max(Vector3()).length() +
+				tmath::mind(tmath::maxd((double)outside.x, tmath::maxd((double)outside.y, (double)outside.z)), 0.0);
+		value = tmath::maxd(value, -hole);
+	}
+	return value;
 }
 
 double WorldDensity::stadium_sdf(const Vector3 &world_pos, const Dictionary &solid) {
@@ -40,6 +82,20 @@ double WorldDensity::stadium_sdf(const Vector3 &world_pos, const Dictionary &sol
 
 AABB WorldDensity::solid_bounds(const Dictionary &solid) {
 	Vector3 center = solid.get("center", Vector3());
+	if (solid.has("half_extents")) {
+		Vector3 half_extents = solid["half_extents"];
+		if (!solid.has("basis")) {
+			return AABB(center - half_extents, half_extents * 2.0f);
+		}
+		// The turned box's corners, each axis's reach the sum of the turned half extents on it.
+		Basis basis = ((Basis)solid["basis"]).orthonormalized();
+		Vector3 reach;
+		for (int axis = 0; axis < 3; axis++) {
+			reach[axis] = std::abs(basis[axis][0]) * half_extents.x + std::abs(basis[axis][1]) * half_extents.y +
+					std::abs(basis[axis][2]) * half_extents.z;
+		}
+		return AABB(center - reach, reach * 2.0f);
+	}
 	double half_length = (double)solid.get("half_length", 0.0);
 	double radius = (double)solid.get("radius", 0.0);
 	Vector3 half = (bool)solid.get("along_z", false) ? v3(radius, 0.0, half_length) : v3(half_length, 0.0, radius);
@@ -108,6 +164,11 @@ const SolidShape *WorldDensity::solid_shape_at(const Vector3 &world_pos) const {
 		}
 	}
 	return nullptr;
+}
+
+int WorldDensity::structure_material_at(const Vector3 &p_world_pos) const {
+	const SolidShape *shape = solid_shape_at(p_world_pos);
+	return shape != nullptr ? shape->material : 0;
 }
 
 Dictionary WorldDensity::solid_at(const Vector3 &world_pos) const {
@@ -332,6 +393,16 @@ int WorldDensity::natural_material(const Vector3 &world_position, double density
 
 int WorldDensity::ground_material(const Vector3 &world_position, double density_value) {
 	return natural_material(world_position, -depth_below_surface(world_position, density_value));
+}
+
+int WorldDensity::dug_material(const Vector3 &p_world_position, double p_density_value) {
+	if (!region_solids.empty()) {
+		const SolidShape *solid = solid_shape_at(p_world_position);
+		if (solid != nullptr && solid->material != mat::NATURAL) {
+			return solid->material;
+		}
+	}
+	return ground_material(p_world_position, p_density_value);
 }
 
 double WorldDensity::depth_below_surface(const Vector3 &world_position, double density_value) const {
@@ -1284,6 +1355,8 @@ void WorldDensity::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_sky", "highest_surface", "bottom_y", "region"), &WorldDensity::is_sky);
 	ClassDB::bind_method(D_METHOD("prepare_for_region", "region"), &WorldDensity::prepare_for_region);
 	ClassDB::bind_method(D_METHOD("solid_at", "world_pos"), &WorldDensity::solid_at);
+	ClassDB::bind_method(D_METHOD("structure_material_at", "world_position"), &WorldDensity::structure_material_at);
+	ClassDB::bind_method(D_METHOD("dug_material", "world_position", "density_value"), &WorldDensity::dug_material);
 	ClassDB::bind_method(D_METHOD("natural_material", "world_position", "density_value"), &WorldDensity::natural_material);
 	ClassDB::bind_method(D_METHOD("ground_material", "world_position", "density_value"), &WorldDensity::ground_material);
 	ClassDB::bind_method(D_METHOD("depth_below_surface", "world_position", "density_value"), &WorldDensity::depth_below_surface);

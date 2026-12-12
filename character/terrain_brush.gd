@@ -326,12 +326,25 @@ func _apply_block() -> void:
 
 ## The sphere stamp the next stroke would apply, as the terrain's edit dictionary. Marked as
 ## the pickaxe's, so a mode that pays for digging (MaterialStock) knows it was dug, not blasted.
+## A dig into a structure takes less of its harder materials (TerrainMaterials.dig_share).
 func _sphere_edit() -> Dictionary:
+	var radius: float = brush_radius
+	if _mode != EditMode.ADD:
+		radius *= _dig_share()
 	var edit: Dictionary = ChunkedTerrainWorld.sphere_edit(
-		_hover_hit.position, brush_radius, _mode == EditMode.ADD, add_material
+		_hover_hit.position, radius, _mode == EditMode.ADD, add_material
 	)
 	edit["tool"] = PICKAXE_TOOL
 	return edit
+
+
+## The share of the brush a dig takes out of what it is aimed at: the structure's material just
+## inside the surface there, or the ground's (all of it).
+func _dig_share() -> float:
+	if _terrain == null:
+		return 1.0
+	var inside: Vector3 = (_hover_hit.position as Vector3) - (_hover_hit.normal as Vector3) * 0.5
+	return TerrainMaterials.dig_share(_terrain.structure_material_at(inside))
 
 
 ## The block the next click would place or remove, as the terrain's edit dictionary.
