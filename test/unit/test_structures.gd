@@ -130,3 +130,9 @@ func test_the_band_reaches_up_over_a_tall_structure_and_nowhere_else() -> void:
 	assert_true(standing.has(Vector3i(0, high, 0)), "the tower's column stands to the top")
 	assert_false(standing.has(Vector3i(4, high, 0)), "the sky over plain ground does not")
 	assert_true(standing.has(Vector3i(4, 1, 0)), "the plain ground does")
+	# A body high over the plain ground, in the sky no chunk stands in, is not held for ground.
+	var flyer := CharacterBody3D.new()
+	flyer.add_to_group("fighter")
+	add_child_autofree(flyer)
+	flyer.global_position = Vector3(corner.x + 36.0, corner.y + extents.y - 6.0, corner.z + 8.0)
+	assert_false(world.ground_missing_under(flyer), "nothing to wait for in the sky")

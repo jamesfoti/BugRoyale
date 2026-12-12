@@ -265,11 +265,17 @@ ChunkedTerrainWorld::CoordSet ChunkedTerrainWorld::play_ground() {
 }
 
 void ChunkedTerrainWorld::add_surface_band(const Vector2i &column, CoordSet &out) const {
-	int top = world_build_grid.y;
 	if (surface_streaming() && column.x >= 0 && column.y >= 0 && column.x < stream_grid.x && column.y < stream_grid.z) {
-		top = MIN(top, band_top_of(column.x + column.y * stream_grid.x));
+		int index = column.x + column.y * stream_grid.x;
+		for (int nth = 0; nth < band_layer_count(index); nth++) {
+			Vector3i chunk_coordinate(column.x, band_layer(index, nth), column.y);
+			if (!deep.count(chunk_coordinate)) {
+				out.insert(chunk_coordinate);
+			}
+		}
+		return;
 	}
-	for (int chunk_y = streamed_below(column); chunk_y < top; chunk_y++) {
+	for (int chunk_y = streamed_below(column); chunk_y < world_build_grid.y; chunk_y++) {
 		Vector3i chunk_coordinate(column.x, chunk_y, column.y);
 		if (!deep.count(chunk_coordinate)) {
 			out.insert(chunk_coordinate);
@@ -289,7 +295,12 @@ bool ChunkedTerrainWorld::ground_complete(const CoordSet &set) const {
 
 bool ChunkedTerrainWorld::_stands(const Vector3i &chunk_coordinate) const {
 	if (_is_streamed(chunk_coordinate)) {
-		return stream_loaded.count(chunk_coordinate) > 0;
+		if (stream_loaded.count(chunk_coordinate) > 0) {
+			return true;
+		}
+		// Over the ground's band a chunk out of it holds nothing (the sky, the air in a house's
+		// rooms): nothing to wait for, and nothing builds it.
+		return surface_streaming() && over_band(chunk_coordinate);
 	}
 	return !world_building || placed.count(chunk_coordinate) > 0;
 }
@@ -347,6 +358,7 @@ void ChunkedTerrainWorld::mark_deep_chunks(const Ref<TerrainSettings> &settings,
 	band_floor.clear();
 	band_missing.clear();
 	band_top.clear();
+	band_extra.clear();
 	stream_grid = grid;
 	Ref<WorldDensity> density = _get_bake_density();
 	if (!density->open_terrain_enabled || grid.y < 2) {
@@ -398,6 +410,7 @@ void ChunkedTerrainWorld::mark_deep_chunks(const Ref<TerrainSettings> &settings,
 		band_floor = floors;
 		band_missing.assign(grid.x * grid.z, 0);
 		band_top.resize(grid.x * grid.z);
+		band_extra.resize(grid.x * grid.z);
 		for (int column_x = 0; column_x < grid.x; column_x++) {
 			for (int column_z = 0; column_z < grid.z; column_z++) {
 				int index = column_x + column_z * grid.x;
@@ -406,14 +419,12 @@ void ChunkedTerrainWorld::mark_deep_chunks(const Ref<TerrainSettings> &settings,
 				band_missing[index] = band_top[index] - band_floor[index];
 			}
 		}
-		// The solids standing over a column (a house's walls and roof) lift its band's top.
+		// The chunks the solids standing over the ground (a house's walls and roof) pass through,
+		// and what was built up before (a saved world's edits).
 		for (int index = 0; index < settings->solids.size(); index++) {
-			AABB box = WorldDensity::solid_bounds(settings->solids[index]);
-			box.size.y += (real_t)SKY_MARGIN;
-			raise_band_top(box);
+			add_solid_to_band(settings->solids[index]);
 		}
-		// And what was built up before (a saved world's edits).
-		raise_band_top_over_edits();
+		add_edits_to_band();
 		stream_floor.assign(grid.x * grid.z, grid.y);
 		return;
 	}
@@ -705,21 +716,22 @@ void ChunkedTerrainWorld::note_band(const Vector3i &chunk_coordinate, int change
 		return;
 	}
 	int index = chunk_coordinate.x + chunk_coordinate.z * stream_grid.x;
-	if (chunk_coordinate.y >= band_floor[index] && chunk_coordinate.y < band_top_of(index)) {
+	if (in_band(chunk_coordinate)) {
 		band_missing[index] += change;
 	}
 }
 
-void ChunkedTerrainWorld::raise_band_top_over_edits() {
+void ChunkedTerrainWorld::add_edits_to_band() {
 	if (band_top.is_empty() || edits.is_null()) {
 		return;
 	}
+	Vector3 reach = Vector3(1, 1, 1) * (real_t)edits->voxel_size;
 	for (const auto &entry : edits->overrides) {
 		if (entry.second >= iso_level) {
 			continue;
 		}
 		Vector3 at = edits->key_to_world(entry.first);
-		raise_band_top(AABB(at, Vector3(0, (real_t)SKY_MARGIN, 0)));
+		add_box_to_band(AABB(at - reach, reach * 2.0f));
 	}
 }
 
@@ -730,26 +742,118 @@ int ChunkedTerrainWorld::band_top_of(int p_index) const {
 	return band_top[p_index];
 }
 
-void ChunkedTerrainWorld::raise_band_top(const AABB &p_box) {
-	if (band_top.is_empty() || stream_grid.x <= 0 || stream_grid.z <= 0) {
+int ChunkedTerrainWorld::band_layer_count(int p_index) const {
+	int run = MAX(band_top_of(p_index) - band_floor[p_index], 0);
+	if (p_index < 0 || p_index >= (int)band_extra.size()) {
+		return run;
+	}
+	return run + (int)band_extra[p_index].size();
+}
+
+int ChunkedTerrainWorld::band_layer(int p_index, int p_nth) const {
+	int run = MAX(band_top_of(p_index) - band_floor[p_index], 0);
+	if (p_nth < run) {
+		return band_floor[p_index] + p_nth;
+	}
+	return band_extra[p_index][p_nth - run];
+}
+
+bool ChunkedTerrainWorld::over_band(const Vector3i &p_chunk_coordinate) const {
+	if (band_floor.empty() || p_chunk_coordinate.x < 0 || p_chunk_coordinate.z < 0 ||
+			p_chunk_coordinate.x >= stream_grid.x || p_chunk_coordinate.z >= stream_grid.z) {
+		return false;
+	}
+	int index = p_chunk_coordinate.x + p_chunk_coordinate.z * stream_grid.x;
+	return p_chunk_coordinate.y >= band_top_of(index) && !in_band(p_chunk_coordinate);
+}
+
+bool ChunkedTerrainWorld::in_band(const Vector3i &p_chunk_coordinate) const {
+	if (band_floor.empty() || p_chunk_coordinate.x < 0 || p_chunk_coordinate.z < 0 ||
+			p_chunk_coordinate.x >= stream_grid.x || p_chunk_coordinate.z >= stream_grid.z) {
+		return false;
+	}
+	int index = p_chunk_coordinate.x + p_chunk_coordinate.z * stream_grid.x;
+	if (p_chunk_coordinate.y < band_floor[index]) {
+		return false;
+	}
+	if (p_chunk_coordinate.y < band_top_of(index)) {
+		return true;
+	}
+	if (index >= (int)band_extra.size()) {
+		return false;
+	}
+	const LocalVector<int> &extra = band_extra[index];
+	for (uint32_t nth = 0; nth < extra.size(); nth++) {
+		if (extra[nth] == p_chunk_coordinate.y) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void ChunkedTerrainWorld::add_band_chunk(const Vector3i &p_chunk_coordinate) {
+	if (band_top.is_empty() || p_chunk_coordinate.x < 0 || p_chunk_coordinate.z < 0 || p_chunk_coordinate.y < 0 ||
+			p_chunk_coordinate.x >= stream_grid.x || p_chunk_coordinate.z >= stream_grid.z ||
+			p_chunk_coordinate.y >= stream_grid.y) {
 		return;
 	}
+	int index = p_chunk_coordinate.x + p_chunk_coordinate.z * stream_grid.x;
+	if (p_chunk_coordinate.y < band_top[index]) {
+		return;
+	}
+	LocalVector<int> &extra = band_extra[index];
+	uint32_t at = 0;
+	while (at < extra.size() && extra[at] < p_chunk_coordinate.y) {
+		at++;
+	}
+	if (at < extra.size() && extra[at] == p_chunk_coordinate.y) {
+		return;
+	}
+	extra.insert(at, p_chunk_coordinate.y);
+	if (!stream_loaded.count(p_chunk_coordinate)) {
+		band_missing[index] += 1;
+	}
+}
+
+void ChunkedTerrainWorld::add_solid_to_band(const Dictionary &p_solid) {
+	if (band_top.is_empty()) {
+		return;
+	}
+	SolidShape shape = SolidShape::from(p_solid);
 	double extent = chunk_size;
+	double half_diagonal = extent * 0.5 * std::sqrt(3.0);
 	Vector3 corner = _grid_corner();
-	int low_x = MAX(tmath::floori(((double)p_box.position.x - (double)corner.x) / extent), 0);
-	int high_x = MIN(tmath::floori(((double)p_box.get_end().x - (double)corner.x) / extent), stream_grid.x - 1);
-	int low_z = MAX(tmath::floori(((double)p_box.position.z - (double)corner.z) / extent), 0);
-	int high_z = MIN(tmath::floori(((double)p_box.get_end().z - (double)corner.z) / extent), stream_grid.z - 1);
-	int top = CLAMP((int)std::ceil(((double)p_box.get_end().y - (double)corner.y) / extent), 0, stream_grid.y);
-	for (int column_z = low_z; column_z <= high_z; column_z++) {
-		for (int column_x = low_x; column_x <= high_x; column_x++) {
-			int index = column_x + column_z * stream_grid.x;
-			if (band_top[index] >= top) {
-				continue;
+	Vector3 low_f = ((shape.bounds.position - corner) / (real_t)extent).floor();
+	Vector3 high_f = ((shape.bounds.get_end() - corner) / (real_t)extent).floor();
+	Vector3i low = Vector3i((int)low_f.x, (int)low_f.y, (int)low_f.z).max(Vector3i());
+	Vector3i high = Vector3i((int)high_f.x, (int)high_f.y, (int)high_f.z).min(stream_grid - Vector3i(1, 1, 1));
+	for (int chunk_z = low.z; chunk_z <= high.z; chunk_z++) {
+		for (int chunk_x = low.x; chunk_x <= high.x; chunk_x++) {
+			int index = chunk_x + chunk_z * stream_grid.x;
+			for (int chunk_y = MAX(low.y, band_top[index]); chunk_y <= high.y; chunk_y++) {
+				Vector3 middle = corner + (Vector3((real_t)chunk_x, (real_t)chunk_y, (real_t)chunk_z) + Vector3(0.5f, 0.5f, 0.5f)) * (real_t)extent;
+				if (shape.sdf(middle) <= half_diagonal) {
+					add_band_chunk(Vector3i(chunk_x, chunk_y, chunk_z));
+				}
 			}
-			// The layers added are missing until they stand (none of them can yet).
-			band_missing[index] += top - band_top[index];
-			band_top[index] = top;
+		}
+	}
+}
+
+void ChunkedTerrainWorld::add_box_to_band(const AABB &p_box) {
+	if (band_top.is_empty()) {
+		return;
+	}
+	Vector3 corner = _grid_corner();
+	Vector3 low_f = ((p_box.position - corner) / (real_t)chunk_size).floor();
+	Vector3 high_f = ((p_box.get_end() - corner) / (real_t)chunk_size).floor();
+	Vector3i low = Vector3i((int)low_f.x, (int)low_f.y, (int)low_f.z).max(Vector3i());
+	Vector3i high = Vector3i((int)high_f.x, (int)high_f.y, (int)high_f.z).min(stream_grid - Vector3i(1, 1, 1));
+	for (int chunk_z = low.z; chunk_z <= high.z; chunk_z++) {
+		for (int chunk_x = low.x; chunk_x <= high.x; chunk_x++) {
+			for (int chunk_y = low.y; chunk_y <= high.y; chunk_y++) {
+				add_band_chunk(Vector3i(chunk_x, chunk_y, chunk_z));
+			}
 		}
 	}
 }
@@ -919,8 +1023,8 @@ void ChunkedTerrainWorld::look_for_streamed_chunks() {
 				if (band_missing[index] <= 0 || column_want[index] == tmath::INF_D) {
 					continue;
 				}
-				for (int chunk_y = band_floor[index]; chunk_y < band_top_of(index); chunk_y++) {
-					Vector3i chunk_coordinate(column_x, chunk_y, column_z);
+				for (int nth = 0; nth < band_layer_count(index); nth++) {
+					Vector3i chunk_coordinate(column_x, band_layer(index, nth), column_z);
 					if (stream_loaded.count(chunk_coordinate) || stream_inflight.count(chunk_coordinate)) {
 						continue;
 					}
@@ -1020,8 +1124,8 @@ void ChunkedTerrainWorld::update_collision_reach() {
 		}
 		int column_x = index % stream_grid.x;
 		int column_z = index / stream_grid.x;
-		for (int chunk_y = band_floor[index]; chunk_y < band_top_of(index) && added < COLLISION_ADDS_PER_LOOK; chunk_y++) {
-			Vector3i chunk_coordinate(column_x, chunk_y, column_z);
+		for (int nth = 0; nth < band_layer_count(index) && added < COLLISION_ADDS_PER_LOOK; nth++) {
+			Vector3i chunk_coordinate(column_x, band_layer(index, nth), column_z);
 			if (!stream_loaded.count(chunk_coordinate) || inflight_chunk_coordinates.count(chunk_coordinate) ||
 					pending_rebuilds.count(chunk_coordinate) || !chunk_lacks_collision(chunk_coordinate)) {
 				continue;
@@ -1224,7 +1328,7 @@ void ChunkedTerrainWorld::reset_stream() {
 	collided.clear();
 	column_collide.clear();
 	for (size_t index = 0; index < band_floor.size() && index < band_missing.size(); index++) {
-		band_missing[index] = band_top_of((int)index) - band_floor[index];
+		band_missing[index] = band_layer_count((int)index);
 	}
 }
 
@@ -1622,7 +1726,7 @@ bool ChunkedTerrainWorld::apply_edit(Dictionary edit) {
 		return false;
 	}
 	if (add_solid) {
-		raise_band_top(AABB(position - Vector3(1, 1, 1) * (real_t)reach, Vector3(2, 2, 2) * (real_t)reach));
+		add_box_to_band(AABB(position - Vector3(1, 1, 1) * (real_t)reach, Vector3(2, 2, 2) * (real_t)reach));
 	}
 	edit["removed"] = edits->last_removed.duplicate();
 	edit["added"] = edits->last_added;
@@ -1677,7 +1781,7 @@ void ChunkedTerrainWorld::import_edit_state(const Dictionary &state) {
 	if (bounds.size == Vector3()) {
 		return;
 	}
-	raise_band_top_over_edits();
+	add_edits_to_band();
 	for (const Vector3i &chunk_coordinate : _get_chunk_coordinates_intersecting_aabb(bounds)) {
 		_queue_chunk_rebuild(chunk_coordinate, AABB());
 	}

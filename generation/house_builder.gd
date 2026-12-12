@@ -59,8 +59,11 @@ const STEP_RUN: float = 0.28
 const STEP_SIDE: float = 0.2
 const STEPS_MAX: int = 8
 const STEP_COLOR := Color(0.62, 0.61, 0.58)
-## Frames between looks at whether the camera is in the house (for the lamp's shadows).
-const SHADOW_CHECK_FRAMES: int = 10
+## The ceiling's and the roof's thickness, and how much of the map stands over the ridge at
+## least, in real metres (the terrain is made tall enough: TerrainStructures.make_room_above).
+const CEILING_THICKNESS: float = 0.15
+const ROOF_THICKNESS: float = 0.1
+const ROOM_ABOVE: float = 0.5
 
 @export var crawlspace_path: NodePath = ^"../Crawlspace"
 @export var garden_path: NodePath = ^"../Garden"
@@ -97,12 +100,9 @@ var _floor_y: float = 0.0
 var _ceiling_y: float = 0.0
 var _wall: float = 0.0
 var _materials: Dictionary = {}
+## Whether the structure has gone to the terrain (once: a rebuild of the house keeps it).
+var _raised: bool = false
 var _terrarium_terrain: TerrariumTerrain
-## The living room's lamp, whose shadows are drawn only while the camera is in the house: its
-## reach takes in hundreds of metres of terrain round the house, and its six-sided shadow map
-## would draw all of it again every frame.
-var _shadow_lamp: OmniLight3D
-var _frame: int = 0
 
 
 func _ready() -> void:
@@ -110,16 +110,6 @@ func _ready() -> void:
 	if plan_the_map:
 		_plan_map()
 	call_deferred("build")
-
-
-func _process(_delta: float) -> void:
-	_frame += 1
-	if _shadow_lamp == null or _frame % SHADOW_CHECK_FRAMES != 0:
-		return
-	var camera: Camera3D = get_viewport().get_camera_3d()
-	_shadow_lamp.shadow_enabled = (
-		camera != null and get_inside().grow(_wall).has_point(camera.global_position)
-	)
 
 
 ## The plan's seed: the world's, so a saved world gets the same house; a scene run straight from
@@ -231,11 +221,9 @@ func build() -> void:
 		plan = HousePlan.generate(_plan_seed)
 		plan.depth = _rect.size.x / _s
 		plan.length = _rect.size.y / _s
-	_build_walls()
-	_build_skirt()
-	_build_stairs()
-	_build_partitions()
-	_build_ceiling_and_roof()
+	if not _raised:
+		_raise_structure()
+	_build_windows()
 	_build_lights()
 	if terrarium:
 		_build_terrarium()
@@ -317,74 +305,134 @@ func _dirt_y() -> float:
 # --- Outside walls ------------------------------------------------------------------------------
 
 
-## The four walls, numbered as the crawlspace numbers its own (0/1: -z/+z, 2/3: -x/+x), with the
-## plan's windows and the door to the garden.
-func _build_walls() -> void:
-	var walls := Node3D.new()
-	walls.name = "Walls"
-	add_child(walls)
-	for wall: int in 4:
-		var along_x: bool = wall < 2
-		var length: float = _rect.size.x if along_x else _rect.size.y
-		var openings: Array = []
-		for opening: Dictionary in plan.openings:
-			if int(opening["wall"]) != wall:
-				continue
-			var sill: float = opening["sill"]
-			openings.append(
-				[
-					float(opening["along"]) * _s - length * 0.5,
-					float(opening["width"]) * _s,
-					sill * _s,
-					(sill + float(opening["height"])) * _s,
-					opening["door"]
-				]
-			)
-		openings.sort_custom(func(first: Array, second: Array) -> bool: return first[0] < second[0])
-		var cursor: float = -length * 0.5
-		var top: float = _ceiling_y - _floor_y
-		for opening: Array in openings:
-			var left: float = maxf(float(opening[0]) - float(opening[1]) * 0.5, cursor)
-			var right: float = left + float(opening[1])
-			_wall_piece(walls, wall, cursor, left, 0.0, top)
-			_wall_piece(walls, wall, left, right, 0.0, opening[2])
-			_wall_piece(walls, wall, left, right, opening[3], top)
-			if opening[4]:
-				_door(walls, wall, (left + right) * 0.5, float(opening[1]), float(opening[3]))
-			else:
-				_window(walls, wall, (left + right) * 0.5, opening)
-			cursor = right
-		_wall_piece(walls, wall, cursor, length * 0.5, 0.0, top)
-
-
-## A stretch of wall from `from` to `to` along it (from its middle) and from `low` to `high` over
-## the floor: siding on the outer half, paint on the inner, one collider through both.
-func _wall_piece(
-	parent: Node3D, wall: int, from: float, to: float, low: float, high: float
-) -> void:
-	if to - from < 0.01 or high - low < 0.01:
+## Hands the terrain the house's structure (walls, skirt, steps, inside walls, ceiling and
+## roof), with room above the map for the roof. Ahead of the crawlspace's: where the siding
+## meets the framing, the first solid at a point gives the tint. Before the terrain's first
+## build (build runs deferred from _ready, ahead of it).
+func _raise_structure() -> void:
+	var terrain: OpenTerrain = get_node_or_null(terrain_path) as OpenTerrain
+	if terrain == null:
 		return
-	var along_x: bool = wall < 2
-	var side: float = -1.0 if wall % 2 == 0 else 1.0
-	var mid: float = (from + to) * 0.5
-	var y: float = _floor_y + (low + high) * 0.5
-	var outward: Vector3 = Vector3(0.0, 0.0, side) if along_x else Vector3(side, 0.0, 0.0)
-	var line: Vector3 = _wall_line(wall)
-	var middle: Vector3 = line + (Vector3(mid, 0.0, 0.0) if along_x else Vector3(0.0, 0.0, mid))
-	middle.y = y
-	var half_size: Vector3 = (
-		Vector3(to - from, high - low, _wall * 0.5)
-		if along_x
-		else Vector3(_wall * 0.5, high - low, to - from)
+	_raised = true
+	var solids: Array[Dictionary] = []
+	solids.append_array(_wall_solids(terrain))
+	solids.append_array(_skirt_solids(terrain))
+	solids.append_array(_stair_solids(terrain))
+	solids.append_array(_partition_solids(terrain))
+	solids.append_array(_roof_solids(terrain))
+	var roof: Dictionary = _roof_shape()
+	var ridge: float = float(roof["eave_y"]) + float(roof["rise"]) + ROOF_THICKNESS * _s * 2.0
+	TerrainStructures.make_room_above(
+		terrain, ridge - terrain.get_surface_datum_y() + ROOM_ABOVE * _s
 	)
-	_mesh_box(parent, "Siding", half_size, middle + outward * _wall * 0.25, _material(SIDING_COLOR))
-	_mesh_box(parent, "Paint", half_size, middle - outward * _wall * 0.25, _material(PAINT_COLOR))
-	var full: Vector3 = half_size
-	if along_x:
-		full.z = _wall
-	else:
-		full.x = _wall
-	_collider(parent, "WallCollider", full, middle)
+	terrain.solids = solids + terrain.solids
+
+
+## A wall's openings in order along it (world metres from its middle): [middle, width, bottom
+## and top over the floor, a door].
+func _wall_openings(wall: int) -> Array:
+	var length: float = _rect.size.x if wall < 2 else _rect.size.y
+	var openings: Array = []
+	for opening: Dictionary in plan.openings:
+		if int(opening["wall"]) != wall:
+			continue
+		var sill: float = opening["sill"]
+		openings.append(
+			[
+				float(opening["along"]) * _s - length * 0.5,
+				float(opening["width"]) * _s,
+				sill * _s,
+				(sill + float(opening["height"])) * _s,
+				opening["door"]
+			]
+		)
+	openings.sort_custom(func(first: Array, second: Array) -> bool: return first[0] < second[0])
+	return openings
+
+
+## Which way a wall faces out.
+func _outward(wall: int) -> Vector3:
+	var side: float = -1.0 if wall % 2 == 0 else 1.0
+	return Vector3(0.0, 0.0, side) if wall < 2 else Vector3(side, 0.0, 0.0)
+
+
+## A box on a wall's line: `length` along it, `thickness` across, from `low` to `high` (world
+## y), set `out` outward of the line and `along` it from its middle.
+func _on_wall(
+	wall: int, length: float, thickness: float, low: float, high: float, out: float, along: float
+) -> Array:
+	var center: Vector3 = _wall_line(wall) + _outward(wall) * out + _along(wall, along)
+	center.y = (low + high) * 0.5
+	var size: Vector3 = (
+		Vector3(length, high - low, thickness)
+		if wall < 2
+		else Vector3(thickness, high - low, length)
+	)
+	return [size, center]
+
+
+## The four outside walls (numbered as the crawlspace numbers its own: 0/1 -z/+z, 2/3 -x/+x),
+## from into the floor up into the ceiling: siding over the outer half and painted drywall over
+## the inner (each reaching past the middle into the other), the plan's windows and doors cut
+## through both, and each door a wooden slab in its opening.
+func _wall_solids(terrain: OpenTerrain) -> Array[Dictionary]:
+	var solids: Array[Dictionary] = []
+	var lap: float = TerrainStructures.overlap(terrain)
+	var low: float = _floor_y - lap
+	var high: float = _ceiling_y + lap
+	var half: float = _wall * 0.5
+	for wall: int in 4:
+		var length: float = _rect.size.x if wall < 2 else _rect.size.y
+		var holes: Array = []
+		for opening: Array in _wall_openings(wall):
+			var hole: Array = _on_wall(
+				wall,
+				opening[1],
+				_wall * 2.0,
+				_floor_y + float(opening[2]),
+				_floor_y + float(opening[3]),
+				0.0,
+				opening[0]
+			)
+			var size: Vector3 = hole[0]
+			holes.append(AABB((hole[1] as Vector3) - size * 0.5, size))
+			if opening[4]:
+				var door: Array = _on_wall(
+					wall,
+					opening[1],
+					_wall * 0.6,
+					_floor_y - lap,
+					_floor_y + float(opening[3]),
+					0.0,
+					opening[0]
+				)
+				solids.append(
+					TerrainStructures.box(door[0], door[1], TerrainMaterials.Kind.WOOD, DOOR_COLOR)
+				)
+		var siding: Array = _on_wall(wall, length, half + lap, low, high, (half - lap) * 0.5, 0.0)
+		var paint: Array = _on_wall(wall, length, half + lap, low, high, -(half - lap) * 0.5, 0.0)
+		var outer: Dictionary = TerrainStructures.box(
+			siding[0], siding[1], TerrainMaterials.Kind.WOOD, SIDING_COLOR
+		)
+		var inner: Dictionary = TerrainStructures.box(
+			paint[0], paint[1], TerrainMaterials.Kind.DRYWALL, PAINT_COLOR
+		)
+		outer["holes"] = holes
+		inner["holes"] = holes
+		solids.append(outer)
+		solids.append(inner)
+	return solids
+
+
+## The glass and the trim of the plan's windows: thin, so still objects.
+func _build_windows() -> void:
+	var windows := Node3D.new()
+	windows.name = "Windows"
+	add_child(windows)
+	for wall: int in 4:
+		for opening: Array in _wall_openings(wall):
+			if not opening[4]:
+				_window(windows, wall, opening[0], opening)
 
 
 ## Where the steps to the door out stand (world x/z), the most of them there can be.
@@ -407,69 +455,65 @@ func _door_opening() -> Dictionary:
 
 
 ## Steps up to the door out: a stoop level with the floor and steps down to the ground in
-## front of it, as many as the height takes, each one solid down into the dirt.
-func _build_stairs() -> void:
+## front of it, as many as the height takes, each one solid down into the dirt: concrete. From
+## the stoop down each step is a block from under the dirt up to its tread, reaching out from
+## the wall (and a little into it) to its nose, so the stack is solid and each nose stands proud
+## of the next.
+func _stair_solids(terrain: OpenTerrain) -> Array[Dictionary]:
+	var solids: Array[Dictionary] = []
 	var door: Dictionary = _door_opening()
 	if door.is_empty():
-		return
-	var stairs := Node3D.new()
-	stairs.name = "Stairs"
-	add_child(stairs)
-	var terrain: Node = get_node_or_null(_crawlspace.terrain_path)
+		return solids
 	var footprint: Rect2 = _stairs_rect(_rect, _s)
 	var ground: float = _floor_y
-	if terrain != null and terrain.has_method("get_surface_height_at"):
-		for share: float in [0.3, 0.6, 1.0]:
-			var at := Vector3(
-				footprint.position.x + footprint.size.x * share, 0.0, footprint.get_center().y
-			)
-			ground = minf(ground, float(terrain.call("get_surface_height_at", at)))
+	for share: float in [0.3, 0.6, 1.0]:
+		var at := Vector3(
+			footprint.position.x + footprint.size.x * share, 0.0, footprint.get_center().y
+		)
+		ground = minf(ground, terrain.get_surface_height_at(at))
 	var height: float = _floor_y - ground
 	var steps: int = clampi(ceili(height / (STEP_RISE * _s)), 1, STEPS_MAX)
 	var rise: float = height / steps
 	var bottom: float = ground - 0.3 * _s
-	var concrete: StandardMaterial3D = _material(STEP_COLOR)
-	# From the stoop down: each step is a block from under the dirt up to its tread, reaching out
-	# from the wall to its nose, so the stack is solid and each nose stands proud of the next.
+	var lap: float = TerrainStructures.overlap(terrain)
 	for index: int in steps:
 		var top: float = _floor_y - index * rise
-		var reach: float = (STOOP + STEP_RUN * index) * _s
-		var size := Vector3(reach, top - bottom, footprint.size.y)
-		var center := Vector3(
-			footprint.position.x + reach * 0.5, (top + bottom) * 0.5, footprint.get_center().y
+		var reach: float = (STOOP + STEP_RUN * index) * _s + lap
+		solids.append(
+			TerrainStructures.box(
+				Vector3(reach, top - bottom, footprint.size.y),
+				Vector3(
+					footprint.position.x - lap + reach * 0.5,
+					(top + bottom) * 0.5,
+					footprint.get_center().y
+				),
+				TerrainMaterials.Kind.CONCRETE,
+				STEP_COLOR
+			)
 		)
-		_mesh_box(stairs, "Step", size, center, concrete)
-		_collider(stairs, "StepCollider", size, center)
+	return solids
 
 
-## Siding down over the framing on every side: from the top of the foundation wall (under its
-## sill plate) up to the floor, flush with the walls above, so no sill, rim joist or joist end
+## Siding down over the framing on every side, flush with the walls above: from the top of the
+## foundation wall (under its sill plate; a voxel into it, clear of its vents) up into the
+## walls, so it closes the joist bays along the long sides and no sill, rim joist or joist end
 ## shows outside.
-func _build_skirt() -> void:
-	var skirt := Node3D.new()
-	skirt.name = "Skirt"
-	add_child(skirt)
-	var low: float = _crawlspace.get_ceiling_y() - _crawlspace.sill_thickness * _s
-	var height: float = _floor_y - low
-	if height <= 0.0:
-		return
+func _skirt_solids(terrain: OpenTerrain) -> Array[Dictionary]:
+	var solids: Array[Dictionary] = []
+	var lap: float = TerrainStructures.overlap(terrain)
+	var low: float = (
+		_crawlspace.get_ceiling_y() - _crawlspace.sill_thickness * _s - terrain.voxel_size
+	)
+	var high: float = _floor_y + lap
+	if high <= low:
+		return solids
 	for wall: int in 4:
-		var along_x: bool = wall < 2
-		var length: float = _rect.size.x if along_x else _rect.size.y
-		# Set a little proud of the framing's outer face (in its plane the sill, the band joists
-		# and the joist ends would show through), as siding over a rim board is.
-		var side: float = -1.0 if wall % 2 == 0 else 1.0
-		var outward: Vector3 = Vector3(0.0, 0.0, side) if along_x else Vector3(side, 0.0, 0.0)
-		var center: Vector3 = _wall_line(wall) + outward * SKIRT_PROUD * _s
-		center.y = low + height * 0.5
-		var proud_length: float = length + SKIRT_PROUD * 2.0 * _s
-		var size := (
-			Vector3(proud_length, height, _wall)
-			if along_x
-			else Vector3(_wall, height, proud_length)
+		var length: float = _rect.size.x if wall < 2 else _rect.size.y
+		var skirt: Array = _on_wall(wall, length, _wall * 0.5, low, high, _wall * 0.25, 0.0)
+		solids.append(
+			TerrainStructures.box(skirt[0], skirt[1], TerrainMaterials.Kind.WOOD, SIDING_COLOR)
 		)
-		_mesh_box(skirt, "Siding", size, center, _material(SIDING_COLOR))
-		_collider(skirt, "SkirtCollider", size, center)
+	return solids
 
 
 ## The middle of a wall's centre line, on the floor.
@@ -520,28 +564,18 @@ func _window(parent: Node3D, wall: int, along: float, opening: Array) -> void:
 		_mesh_box(parent, "Trim", size, at, _material(TRIM_COLOR))
 
 
-## A closed door filling its opening.
-func _door(parent: Node3D, wall: int, along: float, width: float, height: float) -> void:
-	var center: Vector3 = _wall_line(wall) + _along(wall, along)
-	center.y = _floor_y + height * 0.5
-	var size: Vector3 = (
-		Vector3(width, height, _wall * 0.6) if wall < 2 else Vector3(_wall * 0.6, height, width)
-	)
-	_mesh_box(parent, "Door", size, center, _material(DOOR_COLOR))
-	_collider(parent, "DoorCollider", size, center)
-
-
 # --- Inside walls -------------------------------------------------------------------------------
 
 
-## The plan's inside walls, floor to ceiling and painted both sides, with open doorways (a
-## header over each), each kept to the inside of the outside walls.
-func _build_partitions() -> void:
-	var walls := Node3D.new()
-	walls.name = "InsideWalls"
-	add_child(walls)
-	var top: float = _ceiling_y - _floor_y
+## The plan's inside walls, floor to ceiling and painted both sides (drywall), with their open
+## doorways cut through, each from the outside walls' inner face (and a little into them).
+func _partition_solids(terrain: OpenTerrain) -> Array[Dictionary]:
+	var solids: Array[Dictionary] = []
+	var lap: float = TerrainStructures.overlap(terrain)
+	var reach: float = lap / _s
+	var thickness: float = HousePlan.PARTITION * _s
 	var doorway_top: float = HousePlan.DOORWAY.y * _s
+	var height: float = _ceiling_y - _floor_y + lap * 2.0
 	for partition: Dictionary in plan.partitions:
 		var from: Vector2 = partition["from"]
 		var to: Vector2 = partition["to"]
@@ -551,112 +585,117 @@ func _build_partitions() -> void:
 		var line: float = from.x if along_z else from.y
 		var reversed: bool = (to.y < from.y) if along_z else (to.x < from.x)
 		var limit: float = plan.length if along_z else plan.depth
-		var low: float = maxf(start, HousePlan.WALL)
-		var high: float = minf(end, limit - HousePlan.WALL)
-		var gaps: Array = []
-		for middle: float in partition["doorways"]:
-			var at: float = (end - middle) if reversed else (start + middle)
-			gaps.append([at - HousePlan.DOORWAY.x * 0.5, at + HousePlan.DOORWAY.x * 0.5])
-		gaps.sort_custom(func(first: Array, second: Array) -> bool: return first[0] < second[0])
-		var cursor: float = low
-		for gap: Array in gaps:
-			_partition_piece(walls, along_z, line, cursor, float(gap[0]), 0.0, top)
-			_partition_piece(walls, along_z, line, float(gap[0]), float(gap[1]), doorway_top, top)
-			cursor = float(gap[1])
-		_partition_piece(walls, along_z, line, cursor, high, 0.0, top)
-
-
-## A stretch of inside wall: along z or x on a line, from `from` to `to` (plan metres), from
-## `low` to `high` over the floor (world metres).
-func _partition_piece(
-	parent: Node3D, along_z: bool, line: float, from: float, to: float, low: float, high: float
-) -> void:
-	if to - from < 0.005 or high - low < 0.01:
-		return
-	var middle: float = (from + to) * 0.5
-	var plan_point := Vector2(line, middle) if along_z else Vector2(middle, line)
-	var center: Vector3 = _world(plan_point, (low + high) * 0.5)
-	var thickness: float = HousePlan.PARTITION * _s
-	var run: float = (to - from) * _s
-	var size := (
-		Vector3(thickness, high - low, run) if along_z else Vector3(run, high - low, thickness)
-	)
-	_mesh_box(parent, "Partition", size, center, _material(PAINT_COLOR))
-	_collider(parent, "PartitionCollider", size, center)
+		var low: float = maxf(start, HousePlan.WALL) - reach
+		var high: float = minf(end, limit - HousePlan.WALL) + reach
+		if high - low < 0.005:
+			continue
+		var middle: float = (low + high) * 0.5
+		var plan_point := Vector2(line, middle) if along_z else Vector2(middle, line)
+		var center: Vector3 = _world(plan_point, (_ceiling_y - _floor_y) * 0.5)
+		var run: float = (high - low) * _s
+		var size := Vector3(thickness, height, run) if along_z else Vector3(run, height, thickness)
+		var holes: Array = []
+		for doorway: float in partition["doorways"]:
+			var at: float = (end - doorway) if reversed else (start + doorway)
+			var gap: Vector2 = Vector2(line, at) if along_z else Vector2(at, line)
+			var gap_center: Vector3 = _world(gap, doorway_top * 0.5 - lap * 0.5)
+			var width: float = HousePlan.DOORWAY.x * _s
+			var gap_size := (
+				Vector3(thickness * 2.0, doorway_top + lap, width)
+				if along_z
+				else Vector3(width, doorway_top + lap, thickness * 2.0)
+			)
+			holes.append(AABB(gap_center - gap_size * 0.5, gap_size))
+		var wall: Dictionary = TerrainStructures.box(
+			size, center, TerrainMaterials.Kind.DRYWALL, PAINT_COLOR
+		)
+		wall["holes"] = holes
+		solids.append(wall)
+	return solids
 
 
 # --- Ceiling and roof ---------------------------------------------------------------------------
 
 
-func _build_ceiling_and_roof() -> void:
-	var top := Node3D.new()
-	top.name = "Roof"
-	add_child(top)
-	var middle: Vector2 = _rect.get_center()
-	var thickness: float = 0.15 * _s
-	var ceiling_center := Vector3(middle.x, _ceiling_y + thickness * 0.5, middle.y)
-	var ceiling_size := Vector3(_rect.size.x, thickness, _rect.size.y)
-	_mesh_box(top, "Ceiling", ceiling_size, ceiling_center, _material(CEILING_COLOR))
-	_collider(top, "CeilingCollider", ceiling_size, ceiling_center)
-	# A gable along the house's long side, eaves over the walls.
+## The roof's shape: a gable along the house's long side, eaves over the walls. {"along_z":
+## whether the ridge runs along z, "half_across" and "half_along" (eaves and overhang
+## included), "rise" (eave to ridge), "eave_y" (on the ceiling)}.
+func _roof_shape() -> Dictionary:
 	var along_z: bool = _rect.size.y >= _rect.size.x
-	var half_across: float = (_rect.size.x if along_z else _rect.size.y) * 0.5 + roof_overhang * _s
-	var half_along: float = (_rect.size.y if along_z else _rect.size.x) * 0.5 + roof_overhang * _s
-	var rise: float = (half_across - roof_overhang * _s) * roof_pitch
-	var eave_y: float = _ceiling_y + thickness
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var corners: Array[Vector3] = []
-	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-		corners.append(_roof_point(corner.x * half_across, 0.0, corner.y * half_along, along_z))
-	var ridge_low: Vector3 = _roof_point(0.0, rise, -half_along, along_z)
-	var ridge_high: Vector3 = _roof_point(0.0, rise, half_along, along_z)
-	# Two slopes and two gable ends, wound to face out.
-	_quad(surface, [corners[0], ridge_low, ridge_high, corners[3]])
-	_quad(surface, [corners[2], ridge_high, ridge_low, corners[1]])
-	_triangle(surface, [corners[1], ridge_low, corners[0]])
-	_triangle(surface, [corners[3], ridge_high, corners[2]])
-	surface.generate_normals()
-	var mesh: ArrayMesh = surface.commit()
-	var roof := MeshInstance3D.new()
-	roof.name = "Gable"
-	roof.mesh = mesh
-	var shingles: StandardMaterial3D = _material(ROOF_COLOR).duplicate()
-	shingles.cull_mode = BaseMaterial3D.CULL_DISABLED
-	roof.material_override = shingles
-	roof.position = Vector3(middle.x, eave_y, middle.y)
-	top.add_child(roof)
-	var body := StaticBody3D.new()
-	body.name = "GableCollider"
-	body.collision_layer = MapInfo.STRUCTURE_LAYER
-	body.collision_mask = 0
-	var shape := CollisionShape3D.new()
-	shape.shape = mesh.create_convex_shape()
-	body.add_child(shape)
-	body.position = roof.position
-	top.add_child(body)
+	var overhang: float = roof_overhang * _s
+	var half_across: float = (_rect.size.x if along_z else _rect.size.y) * 0.5 + overhang
+	var half_along: float = (_rect.size.y if along_z else _rect.size.x) * 0.5 + overhang
+	return {
+		"along_z": along_z,
+		"half_across": half_across,
+		"half_along": half_along,
+		"rise": (half_across - overhang) * roof_pitch,
+		"eave_y": _ceiling_y + CEILING_THICKNESS * _s,
+	}
 
 
-## A point of the roof: across the ridge, up, and along it.
-func _roof_point(across: float, up: float, along: float, along_z: bool) -> Vector3:
-	return Vector3(across, up, along) if along_z else Vector3(along, up, across)
-
-
-func _quad(surface: SurfaceTool, points: Array[Vector3]) -> void:
-	_triangle(surface, [points[0], points[1], points[2]])
-	_triangle(surface, [points[0], points[2], points[3]])
-
-
-func _triangle(surface: SurfaceTool, points: Array[Vector3]) -> void:
-	for point: Vector3 in points:
-		surface.add_vertex(point)
+## The ceiling over the whole house (drywall, the walls reaching up into it), and over it the
+## roof: two slabs of shingles sloping down from the ridge past the walls, each cut at the
+## ridge where the other takes over, and a gable wall of siding at each end under them.
+func _roof_solids(terrain: OpenTerrain) -> Array[Dictionary]:
+	var solids: Array[Dictionary] = []
+	var middle: Vector2 = _rect.get_center()
+	var thickness: float = CEILING_THICKNESS * _s
+	solids.append(
+		TerrainStructures.box(
+			Vector3(_rect.size.x, thickness, _rect.size.y),
+			Vector3(middle.x, _ceiling_y + thickness * 0.5, middle.y),
+			TerrainMaterials.Kind.DRYWALL,
+			CEILING_COLOR
+		)
+	)
+	var roof: Dictionary = _roof_shape()
+	var along_z: bool = roof["along_z"]
+	var half_across: float = roof["half_across"]
+	var half_along: float = roof["half_along"]
+	var rise: float = roof["rise"]
+	var eave_y: float = roof["eave_y"]
+	var across: Vector3 = Vector3.RIGHT if along_z else Vector3.BACK
+	var along: Vector3 = Vector3.BACK if along_z else Vector3.RIGHT
+	var ridge := Vector3(middle.x, eave_y + rise, middle.y)
+	var slab: float = ROOF_THICKNESS * _s
+	var slope_length: float = Vector2(half_across, rise).length()
+	var tops: Array[Plane] = []
+	for side: float in [-1.0, 1.0]:
+		var down: Vector3 = (across * side * half_across + Vector3.DOWN * rise).normalized()
+		var normal: Vector3 = (across * side * rise + Vector3.UP * half_across).normalized()
+		var top_middle: Vector3 = ridge + down * slope_length * 0.5
+		var shingles: Dictionary = TerrainStructures.box(
+			Vector3(slope_length, slab, half_along * 2.0),
+			top_middle - normal * slab * 0.5,
+			TerrainMaterials.Kind.SHINGLES,
+			ROOF_COLOR
+		)
+		shingles["basis"] = Basis(down, normal, along)
+		shingles["planes"] = [Plane(-across * side, ridge)]
+		solids.append(shingles)
+		tops.append(Plane(normal, ridge))
+	# The gable walls stand on the end walls' line, from into the ceiling up to the roof's top.
+	var lap: float = TerrainStructures.overlap(terrain)
+	for wall: int in [0, 1] if along_z else [2, 3]:
+		var width: float = _rect.size.x if wall < 2 else _rect.size.y
+		var gable: Array = _on_wall(
+			wall, width, _wall, eave_y - lap, eave_y + rise + slab, 0.0, 0.0
+		)
+		var siding: Dictionary = TerrainStructures.box(
+			gable[0], gable[1], TerrainMaterials.Kind.WOOD, SIDING_COLOR
+		)
+		siding["planes"] = tops
+		solids.append(siding)
+	return solids
 
 
 # --- Inside -------------------------------------------------------------------------------------
 
 
-## A shaded lamp in the middle of every room's ceiling; the living room's casts shadows while
-## the camera is in the house (_process).
+## A shaded lamp in the middle of every room's ceiling, none of them casting shadows: the walls,
+## floor and ceiling are terrain chunks, and a lamp's six-sided shadow map drawing every chunk in
+## its reach again cost 7 to 17 ms a frame.
 func _build_lights() -> void:
 	var lights := Node3D.new()
 	lights.name = "Lights"
@@ -682,8 +721,6 @@ func _build_lights() -> void:
 		lamp.shadow_enabled = false
 		lamp.position = _world(rect.get_center(), _ceiling_y - _floor_y - 0.25 * _s)
 		lights.add_child(lamp)
-		if kind == HousePlan.Kind.LIVING:
-			_shadow_lamp = lamp
 		var shade := MeshInstance3D.new()
 		shade.name = "LampShade"
 		shade.mesh = mesh

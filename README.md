@@ -49,6 +49,20 @@ Play
   the crawlspace and the house each have a look of their own: the light and the haze
   change as you go in and out (`Atmosphere`'s zones). Lakes and rivers keep out from under
   the house (the terrain's **Dry Areas**), and a game starts in the yard.
+- **What is built digs like the ground.** The house, the crawlspace and the garden's beds are
+  made of the terrain itself (`TerrainStructures`): each builder hands the terrain its pieces
+  as solids before its first build (boxes, turned boxes, boxes cut by planes or with holes
+  through them, hollow stadium walls), each with a building material and a tint. The house's
+  walls (siding over drywall, the windows and doors cut through, wooden doors), inside walls,
+  ceiling, gable roof of shingles, skirt and concrete steps; the crawlspace's subfloor,
+  joists, beams, posts, piers and foundation walls; and the beds' sheet-metal walls all dig
+  with the pickaxe. A dig takes out the structure's own material (wood, concrete, brick,
+  drywall, shingles, sheet metal: new kinds in the inventory, placeable like the rest), and
+  the harder ones give up less of a stroke (`TerrainMaterials.dig_share`). Thin things stay
+  objects: window glass and trim, vent screens, the fence, furniture, ducts and pipes. The map
+  is made tall enough for the roof (`make_room_above`); only the chunks a structure passes
+  through stand over the ground's band, so the air in the rooms and the sky cost nothing
+  until a bug is near. Nothing falls yet: dig out every pier and the house stays up.
 - **Maps for Hold Out and Slayer:** Backyard Garden, Crawlspace, Terrarium, each on its own,
   and a smaller 320 m cut of each (Garden Patch, Crawlspace Corner, Terrarium Tank) for
   quicker matches; the small ones come up for Solo and Skirmish. The three full maps are the
