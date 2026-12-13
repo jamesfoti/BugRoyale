@@ -122,6 +122,10 @@ var _streak_process: ParticleProcessMaterial
 var _exposure: float = 1.0
 var _exposure_target: float = 1.0
 var _frame: int = 0
+## The rain is to be shown full at once (out from shelter, or the camera jumped): the streaks
+## are born at the top of their column and would take their lifetime to fill down to the view.
+var _refill: bool = false
+var _last_camera: Vector3 = Vector3.INF
 var _streaks: GPUParticles3D
 var _streak_field: GPUParticlesCollisionHeightField3D
 var _next_strike: float = 0.0
@@ -278,6 +282,8 @@ func _build_streaks() -> void:
 	_streaks.amount_ratio = 0.0
 	var fall_speed: float = STREAK_SPEED * structure_scale
 	_streaks.lifetime = STREAK_HEIGHT * 2.0 / fall_speed
+	# A start (and a refill) runs a whole lifetime at once: the column full, not filling.
+	_streaks.preprocess = _streaks.lifetime
 	_streaks.local_coords = false
 	_streaks.visibility_aabb = AABB(
 		Vector3(-STREAK_REACH, -STREAK_HEIGHT * 1.5, -STREAK_REACH),
@@ -323,7 +329,12 @@ func _look_for_shelter(delta: float) -> void:
 	_frame += 1
 	var camera: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	if camera != null and _frame % SHELTER_EVERY == 1:
-		_exposure_target = 0.0 if _sheltered(camera.global_position) else 1.0
+		var target: float = 0.0 if _sheltered(camera.global_position) else 1.0
+		if target > _exposure_target:
+			# Out into the rain: all of it at once, as stepping out from a roof.
+			_exposure = target
+			_refill = true
+		_exposure_target = target
 	_exposure = move_toward(_exposure, _exposure_target, delta * SHELTER_RATE)
 
 
@@ -345,8 +356,18 @@ func _show(delta: float) -> void:
 		var above: Vector3 = camera.global_position + Vector3.UP * STREAK_HEIGHT
 		_streaks.global_position = above
 		_streak_field.global_position = camera.global_position + Vector3.UP * STREAK_HEIGHT * 0.5
+		# A jump (a respawn, a teleport) leaves the falling streaks behind.
+		if (
+			_last_camera != Vector3.INF
+			and camera.global_position.distance_to(_last_camera) > STREAK_REACH
+		):
+			_refill = true
+		_last_camera = camera.global_position
 	_streaks.amount_ratio = clampf(_rain * _exposure, 0.0, 1.0)
 	_streaks.emitting = _streaks.amount_ratio > 0.0
+	if _refill and _streaks.emitting:
+		_refill = false
+		_streaks.restart()
 	if _streaks.emitting:
 		_streak_process.direction = (Vector3.DOWN + _wind * WIND_SLANT).normalized()
 	if _raining and _storm:
