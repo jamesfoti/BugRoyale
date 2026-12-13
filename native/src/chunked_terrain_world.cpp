@@ -68,6 +68,7 @@ void ChunkedTerrainWorld::_notification(int p_what) {
 			physics_frame();
 			break;
 		case NOTIFICATION_EXIT_TREE:
+			lod_wait();
 			abandon_world_build();
 			reset_stream();
 			break;
@@ -96,6 +97,7 @@ void ChunkedTerrainWorld::process_frame() {
 		return;
 	}
 	clusters.tick(Time::get_singleton()->get_ticks_msec(), _effective_material());
+	lod_tick();
 	if (streaming()) {
 		poll_stream();
 	}
@@ -888,6 +890,10 @@ double ChunkedTerrainWorld::surface_built_reach(const Vector3 &world_position) c
 			Vector2 closest = flat.clamp(low, low + Vector2(1, 1) * (real_t)extent);
 			nearest = tmath::mind(nearest, (double)flat.distance_to(closest));
 		}
+	}
+	// With the far ground built, only a hole in the full-detail ring is an edge.
+	if (is_lod_ready() && nearest >= surface_view) {
+		return tmath::INF_D;
 	}
 	return nearest;
 }
@@ -1771,6 +1777,7 @@ bool ChunkedTerrainWorld::apply_edit(Dictionary edit) {
 	if (add_solid) {
 		add_box_to_band(AABB(position - Vector3(1, 1, 1) * (real_t)reach, Vector3(2, 2, 2) * (real_t)reach));
 	}
+	lod_mark_edited(AABB(position - Vector3(1, 1, 1) * (real_t)reach, Vector3(2, 2, 2) * (real_t)reach));
 	edit["removed"] = edits->last_removed.duplicate();
 	edit["added"] = edits->last_added;
 	if (!edit.has("sequence")) {
@@ -2009,6 +2016,7 @@ TypedArray<Dictionary> ChunkedTerrainWorld::get_solids() const {
 
 void ChunkedTerrainWorld::clear_chunks() {
 	clusters.clear();
+	lod_clear();
 	TypedArray<Node> children = get_children();
 	for (int i = 0; i < children.size(); i++) {
 		Node *child = Object::cast_to<Node>(children[i]);
@@ -2688,6 +2696,11 @@ void ChunkedTerrainWorld::_bind_methods() {
 	CTW_BIND(surface_view, FLOAT, PROPERTY_HINT_RANGE, "16,4096,16,suffix:m")
 	CTW_BIND(shadow_reach, FLOAT, PROPERTY_HINT_RANGE, "0,4096,16,suffix:m")
 	CTW_BIND(merge_chunks, BOOL, PROPERTY_HINT_NONE, "")
+	CTW_BIND(lod_enabled, BOOL, PROPERTY_HINT_NONE, "")
+	ClassDB::bind_method(D_METHOD("get_lod_material"), &ChunkedTerrainWorld::get_lod_material);
+	ClassDB::bind_method(D_METHOD("is_lod_ready"), &ChunkedTerrainWorld::is_lod_ready);
+	ClassDB::bind_method(D_METHOD("get_lod_progress"), &ChunkedTerrainWorld::get_lod_progress);
+	ClassDB::bind_method(D_METHOD("get_lod_piece_count"), &ChunkedTerrainWorld::get_lod_piece_count);
 	ClassDB::bind_method(D_METHOD("get_cluster_count"), &ChunkedTerrainWorld::get_cluster_count);
 	ClassDB::bind_method(D_METHOD("get_packed_cluster_count"), &ChunkedTerrainWorld::get_packed_cluster_count);
 	ClassDB::bind_integer_constant(get_class_static(), "", "CLUSTER_SPAN", ChunkClusters::SPAN);

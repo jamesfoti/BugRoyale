@@ -301,6 +301,13 @@ public:
 	bool get_stream_surface() const { return stream_surface; }
 	void set_surface_view(double p_value) { surface_view = MAX(p_value, 16.0); }
 	double get_surface_view() const { return surface_view; }
+	// The far ground (terrain_lod.cpp).
+	void set_lod_enabled(bool p_value) { lod_enabled = p_value; }
+	bool get_lod_enabled() const { return lod_enabled; }
+	Ref<Material> get_lod_material();
+	bool is_lod_ready() const;
+	Vector2i get_lod_progress() const { return Vector2i(lod_done, lod_total); }
+	int get_lod_piece_count() const { return (int)lod_pieces.size(); }
 	void set_merge_chunks(bool p_value) { merge_chunks = p_value; }
 	bool get_merge_chunks() const { return merge_chunks; }
 	int get_cluster_count() const { return clusters.get_block_count(); }
@@ -330,6 +337,53 @@ protected:
 	// The chunks drawn a block at a time (off in the editor, or with merge_chunks off).
 	ChunkClusters clusters;
 	bool merge_chunks = true;
+
+	// The far ground: the surface band past the full-detail ring, built coarse (terrain_lod.cpp).
+	// Coarse blocks a side of a piece (one draw call), how many build at a time, how long a dig's
+	// coarse blocks wait before they are built again, how long a piece waits for more of its
+	// blocks before it is stitched (milliseconds).
+	static constexpr int LOD_PIECE = 4;
+	static constexpr int LOD_BATCH = 24;
+	static constexpr uint64_t LOD_EDIT_SETTLE_MSEC = 3000;
+	static constexpr uint64_t LOD_PIECE_SETTLE_MSEC = 500;
+	struct LodBlock {
+		Ref<TerrainMeshResult> mesh;
+		bool built = false;
+		bool queued = false;
+		bool dirty = false;
+		uint64_t dirty_msec = 0;
+	};
+	struct LodJob {
+		LocalVector<Vector3i> coordinates;
+		LocalVector<Ref<ChunkBuildResult>> results;
+		Ref<TerrainSettings> settings;
+		int64_t task_id = -1;
+		uint64_t started_msec = 0;
+		static void run_element(void *p_userdata, uint32_t p_index);
+	};
+	HashMap<Vector3i, LodBlock> lod_blocks;
+	HashMap<Vector3i, MeshInstance3D *> lod_pieces;
+	HashMap<Vector3i, uint64_t> lod_pieces_stale;
+	LocalVector<Vector3i> lod_queue;
+	uint32_t lod_queue_at = 0;
+	LodJob lod_job;
+	Ref<Material> lod_material;
+	bool lod_enabled = true;
+	bool lod_started = false;
+	int lod_total = 0;
+	int lod_done = 0;
+	bool lod_wanted() const;
+	static Vector3i lod_piece_of(const Vector3i &p_block);
+	Ref<TerrainSettings> lod_settings();
+	Vector3 lod_block_middle(const Vector3i &p_block) const;
+	Vector3 lod_focus() const;
+	void lod_start();
+	void lod_tick();
+	void lod_stitch_pieces(uint64_t p_now);
+	void lod_stitch_piece(const Vector3i &p_piece);
+	void lod_mark_edited(const AABB &p_bounds);
+	void lod_wait();
+	void lod_clear();
 	bool rebuild_queued = false;
 	Ref<TerrainEdits> edits;
 	std::vector<Dictionary> edit_log;

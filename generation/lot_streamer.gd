@@ -34,6 +34,9 @@ const INTERIOR_VIEW: float = 160.0
 const INTERIOR_NAMES: Array[StringName] = [
 	&"Debris", &"Services", &"Mushrooms", &"Ductwork", &"Bulbs"
 ]
+## How far into the full-detail ring the far ground reaches (world metres): no crack where they
+## meet.
+const FAR_OVERLAP: float = 4.0
 ## How long a pass may go on switching parts once it has switched one (microseconds): parts come
 ## and go over a few passes instead of all in one frame. The first pass switches them all.
 const BUDGET_USEC: int = 4000
@@ -190,6 +193,16 @@ func _find_cut_materials() -> void:
 				materials.append((child as GeometryInstance3D).material_override)
 	for material: Variant in materials:
 		_take_cut_material(material as ShaderMaterial)
+	# The far ground: everything past the full-detail ring, a few metres into it so no crack
+	# shows where they meet.
+	for terrain: ChunkedTerrainWorld in MapInfo.terrain_worlds(get_tree()):
+		if not terrain.lod_enabled or not terrain.stream_surface:
+			continue
+		var far: ShaderMaterial = terrain.get_lod_material() as ShaderMaterial
+		if far != null and not _cut_materials.has(far):
+			far.set_shader_parameter(&"draw_distance", 0.0)
+			far.set_shader_parameter(&"draw_from", maxf(view - FAR_OVERLAP, 1.0))
+			_cut_materials.append(far)
 
 
 func _take_cut_material(material: ShaderMaterial) -> void:
@@ -209,6 +222,9 @@ func cut_off(shown: GeometryInstance3D) -> void:
 		return
 	var half: float
 	var terrain: ChunkedTerrainWorld = shown.get_parent() as ChunkedTerrainWorld
+	if terrain != null and String(shown.name).begins_with("Lod_"):
+		# The far ground: drawn out to the map's end (its shader leaves out the near ring).
+		return
 	if shown is TerrainChunk:
 		if terrain == null:
 			return

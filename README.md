@@ -816,6 +816,20 @@ a few a frame. On the backyard the ground's shader stops drawing past the view f
 camera (`draw_distance`, `draw_origin`, set by `LotStreamer`), since a block is too big to cut
 off whole at the view's edge; shadow passes keep it all.
 
+**The far ground.** Past the full-detail ring (`surface_view`), a streamed surface draws the
+rest of the map coarse (`lod_enabled`, terrain_lod.cpp): the whole map's surface band, in
+blocks of 4 x 4 x 4 chunks built at four times the voxel size by the same builder and
+density (so the house, the beds and big digs are in it), with no collision, stitched four
+blocks a side into pieces, one draw call each. It builds in the background once play is on,
+nearest first (seed 7: 2,686 blocks in about 4 s, 133 pieces); a dig marks the blocks it
+reaches stale, built again 3 s after the digging stops. The pieces draw in a copy of the
+ground's material (`get_lod_material`) that leaves out everything within the full-detail
+ring, in every pass (`draw_from`, set by `LotStreamer` 4 m inside the ring), so it neither
+shows nor shades there. With it built, the haze opens to clear air (`get_built_reach` is
+the nearest hole in the full-detail ring, or none): from inside the house its far end is
+drawn, not a haze. Seed 7: the spawn 2.0 ms a frame (521 draw calls), in the house 3.3 ms.
+Not in it: the grass and other objects past the ring, and the lakes' water.
+
 **Surface streaming.** A map with `stream_surface` on (the backyard) keeps no chunk for good:
 the surface streams as the underground does. Its ground stands within `surface_view` (672 m
 by default, 256 m on the backyard, where the haze closes; every chunk standing is a draw call

@@ -12,6 +12,7 @@
 
 #include "terrain_chunk.h"
 
+#include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/material.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/templates/hash_map.hpp>
@@ -43,6 +44,11 @@ public:
 	// The sun's shadows: off for a world without them; with p_reach > 0, cast only by blocks
 	// within p_reach (x/z) of p_focus.
 	void set_shadows(bool p_cast, double p_reach, const Vector2 &p_focus, bool p_focus_set);
+
+	// Meshes (each in its own space, p_offsets[i] from the result's) stitched into one; null
+	// when they hold nothing. The terrain's coarse far ground uses it too.
+	static Ref<ArrayMesh> stitch_meshes(
+			const LocalVector<Ref<TerrainMeshResult>> &p_meshes, const LocalVector<Vector3> &p_offsets);
 
 	int get_block_count() const { return (int)blocks.size(); }
 	int get_packed_count() const;

@@ -1,6 +1,5 @@
 #include "chunk_clusters.h"
 
-#include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/time.hpp>
 
 namespace godot {
@@ -100,22 +99,18 @@ void ChunkClusters::tick(uint64_t p_now, const Ref<Material> &p_material) {
 	}
 }
 
-bool ChunkClusters::stitch(const Vector3i &p_block_coordinate, Block &r_block, const Ref<Material> &p_material) {
+Ref<ArrayMesh> ChunkClusters::stitch_meshes(
+		const LocalVector<Ref<TerrainMeshResult>> &p_meshes, const LocalVector<Vector3> &p_offsets) {
 	int64_t vertex_total = 0;
 	int64_t index_total = 0;
-	for (const KeyValue<Vector3i, TerrainChunk *> &entry : r_block.members) {
-		Ref<TerrainMeshResult> drawn = entry.value->get_drawn();
+	for (const Ref<TerrainMeshResult> &drawn : p_meshes) {
 		if (drawn.is_valid() && !drawn->indices.is_empty()) {
 			vertex_total += drawn->vertices.size();
 			index_total += drawn->indices.size();
 		}
 	}
 	if (vertex_total == 0) {
-		// Nothing to draw (all air): its chunks draw nothing either, and stay as they are.
-		if (r_block.node != nullptr) {
-			r_block.node->set_visible(false);
-		}
-		return false;
+		return Ref<ArrayMesh>();
 	}
 	PackedVector3Array vertices;
 	PackedVector3Array normals;
@@ -131,13 +126,12 @@ bool ChunkClusters::stitch(const Vector3i &p_block_coordinate, Block &r_block, c
 	int32_t *index_out = indices.ptrw();
 	int64_t vertex_at = 0;
 	int64_t index_at = 0;
-	for (const KeyValue<Vector3i, TerrainChunk *> &entry : r_block.members) {
-		Ref<TerrainMeshResult> drawn = entry.value->get_drawn();
+	for (uint32_t member = 0; member < p_meshes.size(); member++) {
+		const Ref<TerrainMeshResult> &drawn = p_meshes[member];
 		if (drawn.is_null() || drawn->indices.is_empty()) {
 			continue;
 		}
-		// Chunk meshes are in the chunk's own space; the block's is the terrain's.
-		Vector3 offset = entry.value->get_position();
+		Vector3 offset = p_offsets[member];
 		int64_t count = drawn->vertices.size();
 		const Vector3 *vertex_in = drawn->vertices.ptr();
 		const Vector3 *normal_in = drawn->normals.ptr();
@@ -165,6 +159,25 @@ bool ChunkClusters::stitch(const Vector3i &p_block_coordinate, Block &r_block, c
 	Ref<ArrayMesh> mesh;
 	mesh.instantiate();
 	mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+	return mesh;
+}
+
+bool ChunkClusters::stitch(const Vector3i &p_block_coordinate, Block &r_block, const Ref<Material> &p_material) {
+	LocalVector<Ref<TerrainMeshResult>> meshes;
+	LocalVector<Vector3> offsets;
+	for (const KeyValue<Vector3i, TerrainChunk *> &entry : r_block.members) {
+		// Chunk meshes are in the chunk's own space; the block's is the terrain's.
+		meshes.push_back(entry.value->get_drawn());
+		offsets.push_back(entry.value->get_position());
+	}
+	Ref<ArrayMesh> mesh = stitch_meshes(meshes, offsets);
+	if (mesh.is_null()) {
+		// Nothing to draw (all air): its chunks draw nothing either, and stay as they are.
+		if (r_block.node != nullptr) {
+			r_block.node->set_visible(false);
+		}
+		return false;
+	}
 	if (r_block.node == nullptr) {
 		r_block.node = memnew(MeshInstance3D);
 		r_block.node->set_name("Cluster_" + itos(p_block_coordinate.x) + "_" + itos(p_block_coordinate.y) + "_" +

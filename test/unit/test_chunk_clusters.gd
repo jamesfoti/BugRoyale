@@ -31,7 +31,13 @@ func test_blocks_pack_and_a_dig_unpacks_its_own() -> void:
 	world.rebuild_all()
 	var drawn: Array[TerrainChunk] = _drawn_chunks(world)
 	assert_gt(drawn.size(), 0, "ground was built")
-	await _wait_packed(world, 1, 4.0)
+	# Blocks pack over a few frames (a few a frame): wait for every drawn chunk's.
+	var waited: float = 0.0
+	while (
+		drawn.any(func(chunk: TerrainChunk) -> bool: return not chunk.is_packed()) and waited < 6.0
+	):
+		await get_tree().create_timer(0.1).timeout
+		waited += 0.1
 	var blocks: int = world.get_cluster_count()
 	assert_gt(world.get_packed_cluster_count(), 0, "blocks packed once left alone")
 	assert_lt(blocks, drawn.size(), "fewer blocks than chunks")
@@ -40,10 +46,10 @@ func test_blocks_pack_and_a_dig_unpacks_its_own() -> void:
 	var packed: int = world.get_packed_cluster_count()
 	var at := Vector3(0.0, world.get_surface_datum_y(), 0.0)
 	assert_true(world.apply_edit(ChunkedTerrainWorld.sphere_edit(at, 3.0, false, 0)), "dug")
-	var waited: int = 0
-	while world.get_packed_cluster_count() == packed and waited < 120:
+	var frames: int = 0
+	while world.get_packed_cluster_count() == packed and frames < 120:
 		await get_tree().process_frame
-		waited += 1
+		frames += 1
 	assert_lt(world.get_packed_cluster_count(), packed, "the dig's blocks unpacked")
 	await _wait_packed(world, packed, 4.0)
 	assert_eq(world.get_packed_cluster_count(), packed, "packed again once the dig is over")

@@ -18,6 +18,8 @@ func _world() -> OpenTerrain:
 	world.stream_underground = true
 	world.stream_surface = true
 	world.surface_view = VIEW
+	# The full-detail ground on its own (the far ground has its test below).
+	world.lod_enabled = false
 	add_child_autofree(world)
 	return world
 
@@ -150,3 +152,39 @@ func _faces_at(world: OpenTerrain, point: Vector3) -> PackedVector3Array:
 			var chunk: TerrainChunk = world._chunks[chunk_coordinate]
 			return chunk.mesh.get_faces() if chunk.mesh != null else PackedVector3Array()
 	return PackedVector3Array()
+
+
+func test_the_far_ground_covers_the_whole_map_and_the_haze_opens() -> void:
+	var world: OpenTerrain = _world()
+	# Deep enough across that a coarse voxel (four of the world's) has ground inside the map.
+	world.chunks_z = 8
+	world.lod_enabled = true
+	world.terrain_material = load("res://materials/garden_lawn.tres")
+	var extents: Vector3 = world.get_world_extents()
+	var corner: Vector3 = world.global_position - extents * 0.5
+	var near := Vector3(corner.x + 8.0, 0.0, world.global_position.z)
+	var far := Vector3(corner.x + extents.x - 8.0, 0.0, world.global_position.z)
+	near.y = world.get_surface_height_at(near)
+	far.y = world.get_surface_height_at(far)
+	await get_tree().process_frame
+	_player(near)
+	world.focus_build_at(near, 0.0, true)
+	assert_true(
+		await _wait_for(func() -> bool: return world.is_lod_ready(), 1800), "far ground built"
+	)
+	var progress: Vector2i = world.get_lod_progress()
+	assert_gt(progress.y, 0)
+	assert_eq(progress.x, progress.y, "every coarse block")
+	# A piece is stitched once its blocks have been built a moment.
+	await get_tree().create_timer(1.0).timeout
+	assert_false(world.is_ground_ready_around(far, 1.0), "the far end has no full-detail ground")
+	var covered: bool = false
+	for child: Node in world.get_children():
+		if String(child.name).begins_with("Lod_") and (child as MeshInstance3D).mesh != null:
+			var bounds: AABB = (child as MeshInstance3D).mesh.get_aabb()
+			bounds.position += world.global_position
+			if bounds.grow(4.0).has_point(far):
+				covered = true
+	assert_true(covered, "but a far piece is drawn over it")
+	assert_eq(world.get_built_reach(near), INF, "the haze opens: nothing short of the map's end")
+	assert_not_null(world.get_lod_material(), "the far ground's own copy of the material")
