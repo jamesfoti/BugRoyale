@@ -805,6 +805,17 @@ built yet (`get_built_reach`, at least 60 m off), so the edge of the built groun
 shows, and opens out as the build spreads; once the map is built the air above ground is
 clear.
 
+**Chunks drawn in blocks.** Every chunk is its own mesh, for its collision and for its
+rebuilds (a dig rebuilds the chunks it touches, not the map), but a chunk is drawn as part of
+its block: 4 x 4 x 4 chunks stitched into one mesh (`ChunkClusters`, `merge_chunks`), so the
+ground is a few hundred draw calls, not thousands (seed 7: at the spawn 1,736 draw calls and
+3.4 ms a frame before, 392 and 2.0 ms after; in the house 4,531 and 7.7 ms before, 414 and
+2.4 ms after). Any change to a block's chunks (built, dug, freed) unpacks it the same frame,
+its chunks drawing themselves as before, and a block left alone for 1.5 s is stitched again,
+a few a frame. On the backyard the ground's shader stops drawing past the view from the
+camera (`draw_distance`, `draw_origin`, set by `LotStreamer`), since a block is too big to cut
+off whole at the view's edge; shadow passes keep it all.
+
 **Surface streaming.** A map with `stream_surface` on (the backyard) keeps no chunk for good:
 the surface streams as the underground does. Its ground stands within `surface_view` (672 m
 by default, 256 m on the backyard, where the haze closes; every chunk standing is a draw call

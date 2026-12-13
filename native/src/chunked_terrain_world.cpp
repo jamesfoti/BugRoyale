@@ -78,6 +78,10 @@ void ChunkedTerrainWorld::_notification(int p_what) {
 
 void ChunkedTerrainWorld::on_ready() {
 	_ensure_world_defaults();
+	if (merge_chunks && !editor_hint()) {
+		clusters.set_owner(this);
+		clusters.set_shadows(is_playable_world, shadow_reach, shadow_focus, shadow_focus_set);
+	}
 	if (is_playable_world) {
 		add_to_group("terrain_world");
 		_register_playable_groups();
@@ -91,6 +95,7 @@ void ChunkedTerrainWorld::process_frame() {
 	if (editor_hint()) {
 		return;
 	}
+	clusters.tick(Time::get_singleton()->get_ticks_msec(), _effective_material());
 	if (streaming()) {
 		poll_stream();
 	}
@@ -918,10 +923,11 @@ void ChunkedTerrainWorld::set_shadow_reach(double p_value) {
 	if (shadow_reach <= 0.0 && is_playable_world) {
 		for (const std::pair<const Vector3i, TerrainChunk *> &entry : chunks) {
 			if (entry.second != nullptr) {
-				entry.second->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_ON);
+				entry.second->set_drawn_shadow(true);
 			}
 		}
 	}
+	clusters.set_shadows(is_playable_world, shadow_reach, shadow_focus, shadow_focus_set);
 }
 
 void ChunkedTerrainWorld::follow_shadows() {
@@ -943,6 +949,7 @@ void ChunkedTerrainWorld::follow_shadows() {
 				cast_chunk_shadow(entry.second, entry.first);
 			}
 		}
+		clusters.set_shadows(is_playable_world, shadow_reach, shadow_focus, shadow_focus_set);
 		return;
 	}
 }
@@ -954,11 +961,7 @@ void ChunkedTerrainWorld::cast_chunk_shadow(TerrainChunk *p_chunk, const Vector3
 				Vector3(1.0f, 1.0f, 1.0f) * (real_t)(chunk_size * 0.5);
 		casts = Vector2(middle.x, middle.z).distance_to(shadow_focus) <= shadow_reach + chunk_size;
 	}
-	GeometryInstance3D::ShadowCastingSetting setting =
-			casts ? GeometryInstance3D::SHADOW_CASTING_SETTING_ON : GeometryInstance3D::SHADOW_CASTING_SETTING_OFF;
-	if (p_chunk->get_cast_shadows_setting() != setting) {
-		p_chunk->set_cast_shadows_setting(setting);
-	}
+	p_chunk->set_drawn_shadow(casts);
 }
 
 bool ChunkedTerrainWorld::is_local_body(Node3D *body) {
@@ -1226,6 +1229,7 @@ void ChunkedTerrainWorld::want_round(const Vector3 &point, double reach, double 
 }
 
 void ChunkedTerrainWorld::free_streamed_chunk(const Vector3i &chunk_coordinate) {
+	clusters.chunk_removed(chunk_coordinate, Time::get_singleton()->get_ticks_msec());
 	auto found = chunks.find(chunk_coordinate);
 	if (found != chunks.end() && found->second != nullptr) {
 		remove_child(found->second);
@@ -1463,7 +1467,7 @@ void ChunkedTerrainWorld::build_chunk_at(const Vector3i &chunk_coordinate, const
 	chunk->set_name("Chunk_" + itos(chunk_coordinate.x) + "_" + itos(chunk_coordinate.y) + "_" + itos(chunk_coordinate.z));
 	chunk->chunk_coordinate = chunk_coordinate;
 	if (!is_playable_world) {
-		chunk->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+		chunk->set_drawn_shadow(false);
 	} else {
 		cast_chunk_shadow(chunk, chunk_coordinate);
 	}
@@ -1479,13 +1483,16 @@ void ChunkedTerrainWorld::build_chunk_at(const Vector3i &chunk_coordinate, const
 	// not list hundreds of them (its rows broke on a rebuild of them all) and a save leaves them
 	// out.
 	auto found = chunks.find(chunk_coordinate);
+	uint64_t now = Time::get_singleton()->get_ticks_msec();
 	if (found != chunks.end() && found->second != nullptr && found->second != chunk &&
 			found->second->get_parent() == this) {
 		// A chunk already stood here (a blocking rebuild over one in the tree): it goes.
+		clusters.chunk_removed(chunk_coordinate, now);
 		remove_child(found->second);
 		found->second->queue_free();
 	}
 	chunks[chunk_coordinate] = chunk;
+	clusters.chunk_changed(chunk, now);
 	note_collision(chunk_coordinate);
 }
 
@@ -2001,6 +2008,7 @@ TypedArray<Dictionary> ChunkedTerrainWorld::get_solids() const {
 }
 
 void ChunkedTerrainWorld::clear_chunks() {
+	clusters.clear();
 	TypedArray<Node> children = get_children();
 	for (int i = 0; i < children.size(); i++) {
 		Node *child = Object::cast_to<Node>(children[i]);
@@ -2158,6 +2166,7 @@ void ChunkedTerrainWorld::apply_async_job(BuildJob *job) {
 		}
 		if (!job->prepare_only) {
 			chunk->apply_build_result(result, generate_collision && collision_wanted(chunk_coordinate));
+			clusters.chunk_changed(chunk, Time::get_singleton()->get_ticks_msec());
 			note_collision(chunk_coordinate);
 			if (liquids != nullptr && result->liquid_seed.is_valid()) {
 				liquids->take_seed(result->liquid_seed);
@@ -2678,6 +2687,10 @@ void ChunkedTerrainWorld::_bind_methods() {
 	CTW_BIND(stream_surface, BOOL, PROPERTY_HINT_NONE, "")
 	CTW_BIND(surface_view, FLOAT, PROPERTY_HINT_RANGE, "16,4096,16,suffix:m")
 	CTW_BIND(shadow_reach, FLOAT, PROPERTY_HINT_RANGE, "0,4096,16,suffix:m")
+	CTW_BIND(merge_chunks, BOOL, PROPERTY_HINT_NONE, "")
+	ClassDB::bind_method(D_METHOD("get_cluster_count"), &ChunkedTerrainWorld::get_cluster_count);
+	ClassDB::bind_method(D_METHOD("get_packed_cluster_count"), &ChunkedTerrainWorld::get_packed_cluster_count);
+	ClassDB::bind_integer_constant(get_class_static(), "", "CLUSTER_SPAN", ChunkClusters::SPAN);
 	ADD_GROUP("", "");
 	const int script_only = PROPERTY_USAGE_NONE;
 	ClassDB::bind_method(D_METHOD("set_edit_bounds", "value"), &ChunkedTerrainWorld::set_edit_bounds);

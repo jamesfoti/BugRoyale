@@ -45,6 +45,7 @@ var _parts: Array[Dictionary] = []
 var _wait: float = 0.0
 var _first: bool = true
 var _cut_off: bool = false
+var _ground_materials: Array[ShaderMaterial] = []
 
 
 func _ready() -> void:
@@ -82,6 +83,7 @@ func counts() -> Vector2i:
 
 
 func _process(delta: float) -> void:
+	_follow_camera()
 	_wait -= delta
 	if _wait > 0.0:
 		return
@@ -161,17 +163,41 @@ func _switch(part: Dictionary, shown: bool, on: bool) -> void:
 	node.visible = shown
 
 
+## The ground's shader stops drawing at the view from the camera (terrarium_ground's
+## draw_distance and draw_origin), on every terrain of the map that has the parameter.
+func _follow_camera() -> void:
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	if _ground_materials.is_empty():
+		for terrain: ChunkedTerrainWorld in MapInfo.terrain_worlds(get_tree()):
+			var material: ShaderMaterial = terrain.terrain_material as ShaderMaterial
+			if material == null or material.shader == null:
+				continue
+			for uniform: Dictionary in material.shader.get_shader_uniform_list():
+				if uniform["name"] == "draw_distance":
+					material.set_shader_parameter(&"draw_distance", view)
+					_ground_materials.append(material)
+	for material: ShaderMaterial in _ground_materials:
+		material.set_shader_parameter(&"draw_origin", camera.global_position)
+
+
 ## Ends a mesh's drawing at the view plus half its size (from the camera to its middle), unless
 ## it ends nearer already. A mesh with no size yet is left as it is.
 func cut_off(shown: GeometryInstance3D) -> void:
 	if not is_instance_valid(shown) or not shown.is_inside_tree():
 		return
 	var half: float
+	var terrain: ChunkedTerrainWorld = shown.get_parent() as ChunkedTerrainWorld
 	if shown is TerrainChunk:
-		var terrain: ChunkedTerrainWorld = shown.get_parent() as ChunkedTerrainWorld
 		if terrain == null:
 			return
 		half = terrain.get_chunk_world_extent() * sqrt(3.0) * 0.5
+	elif terrain != null and String(shown.name).begins_with("Cluster_"):
+		# A block of the terrain's chunks: its whole span, whatever it holds now (it is
+		# stitched again as its chunks come and go). The ground's shader cuts it off at the
+		# view exactly (_follow_camera).
+		half = terrain.get_chunk_world_extent() * ChunkedTerrainWorld.CLUSTER_SPAN * sqrt(3.0) * 0.5
 	else:
 		var bounds: AABB = shown.global_transform * shown.get_aabb()
 		if not bounds.has_volume() and not bounds.has_surface():

@@ -30,8 +30,22 @@ public:
 	void set_chunk_coordinate(const Vector3i &v) { chunk_coordinate = v; }
 	Vector3i get_chunk_coordinate() const { return chunk_coordinate; }
 
+	// The mesh as built (its arrays, kept for its block to stitch: ChunkClusters).
+	Ref<TerrainMeshResult> get_drawn() const { return drawn; }
+	// Packed into its block: the chunk draws nothing and casts no shadow (its block's mesh does
+	// both); its mesh stays for its collision.
+	void set_packed(bool p_packed);
+	bool is_packed() const { return packed; }
+	// Whether it casts the sun's shadow when it draws itself (unpacked).
+	void set_drawn_shadow(bool p_casts);
+
 private:
 	bool collided = false;
+	bool packed = false;
+	bool shadow_wanted = true;
+	Ref<TerrainMeshResult> drawn;
+
+	void apply_drawing();
 
 	void apply_water(const Ref<TerrainMeshResult> &water_mesh_result);
 	bool wants_collision() const;

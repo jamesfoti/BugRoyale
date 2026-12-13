@@ -11,6 +11,7 @@
 // A map of any size costs the same to load and to hold.
 #pragma once
 
+#include "chunk_clusters.h"
 #include "chunk_mesh_builder.h"
 #include "terrain_chunk.h"
 #include "terrain_edits.h"
@@ -300,6 +301,10 @@ public:
 	bool get_stream_surface() const { return stream_surface; }
 	void set_surface_view(double p_value) { surface_view = MAX(p_value, 16.0); }
 	double get_surface_view() const { return surface_view; }
+	void set_merge_chunks(bool p_value) { merge_chunks = p_value; }
+	bool get_merge_chunks() const { return merge_chunks; }
+	int get_cluster_count() const { return clusters.get_block_count(); }
+	int get_packed_cluster_count() const { return clusters.get_packed_count(); }
 	void set_shadow_reach(double p_value);
 	double get_shadow_reach() const { return shadow_reach; }
 	void set_liquids_enabled(bool p_value);
@@ -322,6 +327,9 @@ protected:
 
 	CoordMap<TerrainChunk *> chunks;
 	TerrainLiquids *liquids = nullptr;
+	// The chunks drawn a block at a time (off in the editor, or with merge_chunks off).
+	ChunkClusters clusters;
+	bool merge_chunks = true;
 	bool rebuild_queued = false;
 	Ref<TerrainEdits> edits;
 	std::vector<Dictionary> edit_log;

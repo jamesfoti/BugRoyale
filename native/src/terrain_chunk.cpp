@@ -16,6 +16,7 @@ void TerrainChunk::rebuild(const Ref<TerrainSettings> &settings) {
 }
 
 void TerrainChunk::apply_build_result(const Ref<ChunkBuildResult> &result, bool rebuild_collision) {
+	drawn = result->mesh_result;
 	set_mesh(FlyingEdgesMesher::to_array_mesh(result->mesh_result));
 	set_position(result->local_position);
 	apply_water(result->water_mesh_result);
@@ -23,6 +24,31 @@ void TerrainChunk::apply_build_result(const Ref<ChunkBuildResult> &result, bool 
 		create_trimesh_collision(result->collision_faces);
 	} else if (!wants_collision()) {
 		clear_collision();
+	}
+}
+
+void TerrainChunk::set_packed(bool p_packed) {
+	if (packed == p_packed) {
+		return;
+	}
+	packed = p_packed;
+	apply_drawing();
+}
+
+void TerrainChunk::set_drawn_shadow(bool p_casts) {
+	shadow_wanted = p_casts;
+	apply_drawing();
+}
+
+void TerrainChunk::apply_drawing() {
+	// Layer 1 is every chunk's (nothing sets another); none while packed, so no camera or light
+	// draws it. The water sheet under it is its own instance and keeps drawing.
+	set_layer_mask(packed ? 0 : 1);
+	GeometryInstance3D::ShadowCastingSetting setting = !packed && shadow_wanted
+			? GeometryInstance3D::SHADOW_CASTING_SETTING_ON
+			: GeometryInstance3D::SHADOW_CASTING_SETTING_OFF;
+	if (get_cast_shadows_setting() != setting) {
+		set_cast_shadows_setting(setting);
 	}
 }
 
@@ -98,6 +124,7 @@ void TerrainChunk::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("clear_collision"), &TerrainChunk::clear_collision);
 	ClassDB::bind_method(D_METHOD("set_chunk_coordinate", "value"), &TerrainChunk::set_chunk_coordinate);
 	ClassDB::bind_method(D_METHOD("get_chunk_coordinate"), &TerrainChunk::get_chunk_coordinate);
+	ClassDB::bind_method(D_METHOD("is_packed"), &TerrainChunk::is_packed);
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3I, "chunk_coordinate"), "set_chunk_coordinate", "get_chunk_coordinate");
 }
 

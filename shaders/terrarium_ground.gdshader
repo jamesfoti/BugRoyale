@@ -40,6 +40,14 @@ uniform float band_jitter : hint_range(0.0, 0.5) = 0.12;
 uniform float edge_grain_size : hint_range(0.1, 5.0) = 0.7;
 uniform float edge_jitter : hint_range(0.0, 0.5) = 0.3;
 
+// Past draw_distance metres from draw_origin (the local camera, set every frame by the map's
+// LotStreamer) the ground is not drawn: the streamed view's edge, where the haze is total. The
+// ground is drawn in blocks of chunks (ChunkedTerrainWorld.CLUSTER_SPAN) too big to cut off
+// whole there. Only in passes drawn from that camera: a shadow pass (drawn from the sun) keeps
+// it all, or a roof past the view stops shading the floor under it. 0: all of it.
+uniform float draw_distance = 0.0;
+uniform vec3 draw_origin = vec3(0.0);
+
 varying vec3 world_vertex;
 varying vec3 world_normal;
 // Terminator shift for this fragment, read by the light pass.
@@ -71,6 +79,10 @@ void vertex() {
 }
 
 void fragment() {
+	if (draw_distance > 0.0 && distance(CAMERA_POSITION_WORLD, draw_origin) < 8.0
+			&& distance(world_vertex, draw_origin) > draw_distance) {
+		discard;
+	}
 	vec2 ground = world_vertex.xz;
 	float grain = fbm(ground / soil_grain_size);
 	vec3 soil = mix(soil_dark_color.rgb, soil_color.rgb, grain);
