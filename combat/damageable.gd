@@ -60,6 +60,14 @@ func heal(amount: float) -> void:
 	health_changed.emit(health, max_health)
 
 
+## A copy's health as the host has it (CharacterReplicas): set outright, on any machine.
+func show_health(value: float) -> void:
+	if is_equal_approx(value, health):
+		return
+	health = value
+	health_changed.emit(health, max_health)
+
+
 ## Brings a dead (or hurt) entity back to full health.
 func revive() -> void:
 	health = max_health

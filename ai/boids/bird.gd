@@ -11,6 +11,8 @@ const FALL_SPIN_DEGREES_PER_SECOND: float = 540.0
 ## Seconds a dead bird stays on the ground before it disappears.
 const GROUND_LINGER_SECONDS: float = 1.5
 const MAX_FALL_SECONDS: float = 6.0
+## Its kind among the characters every player sees (CharacterReplicas: HornetReplica copies it).
+const REPLICA_KIND: StringName = &"hornet"
 
 var velocity: Vector3 = Vector3.ZERO
 var attack_cooldown: float = 0.0
@@ -28,6 +30,7 @@ var _landed_time: float = -1.0
 
 func _ready() -> void:
 	add_to_group("bird")
+	add_to_group(CharacterReplicas.GROUP)
 	_damageable.died.connect(_on_died)
 
 
@@ -86,3 +89,25 @@ func _physics_process(delta: float) -> void:
 		if height < 0.1:
 			global_position += up_here * (0.1 - height)
 		_landed_time = 0.0
+
+
+# --- Seen by every player (CharacterReplicas) ------------------------------------------------
+
+
+func replica_kind() -> StringName:
+	return REPLICA_KIND
+
+
+## How its flock draws it: the drone scene and where its mesh sits on it.
+func replica_spawn() -> Dictionary:
+	var flock: BirdFlock = get_parent() as BirdFlock
+	if flock == null:
+		return {}
+	return {
+		"scene": flock.drone_scene.resource_path if flock.drone_scene != null else "",
+		"offset": flock.bird_mesh_offset(),
+	}
+
+
+func replica_state() -> Dictionary:
+	return {"transform": global_transform, "dead": _dead}

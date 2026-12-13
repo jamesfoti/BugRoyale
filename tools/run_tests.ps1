@@ -52,7 +52,7 @@ if ($Smoke) {
 		$result = $output | Where-Object { $_ -match "^SMOKE (RESULT|FAIL|TERRAIN)" }
 		$result | ForEach-Object { Write-Host $_ }
 		$scriptErrors = @($output | Where-Object { $_ -match "SCRIPT ERROR" }).Count
-		$failed = ($LASTEXITCODE -ne 0) -or ($scriptErrors -gt 0) -or -not ($result -match "SMOKE RESULT") -or ($result -match "moved=0 ") -or ($result -match "state_roundtrip=MISMATCH")
+		$failed = ($LASTEXITCODE -ne 0) -or ($scriptErrors -gt 0) -or -not ($result -match "SMOKE RESULT") -or ($result -match "moved=0 ") -or ($result -match "state_roundtrip=MISMATCH") -or ($result -match "replicas=MISMATCH")
 		if ($failed) {
 			Write-Host ("Smoke FAILED: {0} on {1} (exit {2}, script errors {3})" -f $run.mode, $run.map, $LASTEXITCODE, $scriptErrors)
 			$smokeExit = 1

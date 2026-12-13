@@ -224,6 +224,8 @@ var _claims: Dictionary = {}
 var _forage_timer: float = 0.0
 var _eggs: Array[AntEgg] = []
 var _mouse: Mouse
+## The mouse's nest as drawn here: the host builds it with the mouse, a client from mouse_nest.
+var _mouse_nest_node: Node3D
 ## When the mouse was last announced at the store (play_seconds), so it is not every bite.
 var _mouse_told: float = -INF
 
@@ -929,9 +931,18 @@ func _settle_mouse() -> void:
 		mouse_nest = _mouse_nest_spot()
 	if mouse_nest == Vector3.INF:
 		return
-	MouseModel.build_nest(get_parent(), mouse_nest, hash([LoadingScreen.last_terrain_seed, "nest"]))
+	_show_mouse_nest()
 	if mouse_away <= 0:
 		_spawn_mouse()
+
+
+## The nest where mouse_nest says, once (a client's comes from the host's snapshot).
+func _show_mouse_nest() -> void:
+	if _mouse_nest_node != null or mouse_nest == Vector3.INF:
+		return
+	_mouse_nest_node = MouseModel.build_nest(
+		get_parent(), mouse_nest, hash([LoadingScreen.last_terrain_seed, "nest"])
+	)
 
 
 func _spawn_mouse() -> void:
@@ -1393,6 +1404,7 @@ func _present() -> void:
 	if weather != null:
 		weather.elapsed = nights * DayCycle.CYCLE_SECONDS + time
 	hud.set_stock(stock.counts)
+	_show_mouse_nest()
 	if map == null or home == Vector3.INF:
 		return
 	if _home_beacon == null:

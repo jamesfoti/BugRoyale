@@ -22,6 +22,8 @@ const TIER_CHECK_FRAMES: int = 15
 ## as floor to stand still on, so the flank must count too.
 const STAND_ON_NORMAL: float = 0.1
 const SLIDE_OFF_STEP: float = 0.15
+## Its kind among the characters every player sees (CharacterReplicas).
+const REPLICA_KIND: StringName = &"fighter"
 
 ## Which bug this body is: skin, stats and weapon. Set before the body enters the tree.
 var character: LoadingScreen.PlayerCharacter = LoadingScreen.selected_player_character
@@ -36,6 +38,11 @@ var controller: FighterController
 var is_local: bool = false
 ## The match's number for this fighter (Fighter.id); 0 outside a match.
 var fighter_id: int = 0
+## A copy of the host's bug on another machine (CharacterReplicas): it moves, faces, animates
+## and holds what the host's does, and does nothing of its own.
+var replica: bool = false
+## What it holds (PlayerItems.Item), once something was put in its hands; -1 before.
+var hand_item: int = -1
 
 var _intent: FighterInput = FighterInput.new()
 var _in_play: bool = true
@@ -50,10 +57,19 @@ var _animated: bool = true
 var _tier_check_frame: int = 0
 ## How many frames this physics step stands for (FAR_STRIDE on a far bot's active frame).
 var _step_scale: float = 1.0
+## A copy: where the host has it, and which way its model faces there.
+var _replica_transform: Transform3D = Transform3D.IDENTITY
+var _replica_facing: Quaternion = Quaternion.IDENTITY
+var _replica_glide: bool = true
 
 
 func _ready() -> void:
 	add_to_group("fighter")
+	if replica:
+		# Placed by the host's snapshots; standing from the start, so it can hold things.
+		_spawned = true
+	else:
+		add_to_group(CharacterReplicas.GROUP)
 	_visual_root = get_node_or_null("VisualRoot") as Node3D
 	_skin = CharacterSkin.install(_visual_root, character, use_bot_skin, skin_override_path)
 	for child: Node in get_children():
@@ -285,6 +301,110 @@ func _set_anim_state(skin: CharacterSkin, state_name: String) -> void:
 	skin.set_state(state_name)
 
 
+# --- Seen by every player (CharacterReplicas) ------------------------------------------------
+
+
+## A copy of a host's bug, from its replica_spawn (unparented): its class, skin and number,
+## piloted by nothing.
+static func make_replica(spawn: Dictionary, from_spawner: PlayerSpawner) -> FighterBody:
+	if from_spawner == null:
+		push_warning("[FighterBody] No PlayerSpawner to build a copy of a bug with.")
+		return null
+	var body: FighterBody = from_spawner.create_fighter_body(
+		int(spawn.get("character", 0)) as LoadingScreen.PlayerCharacter,
+		FighterController.new(),
+		str(spawn.get("skin", ""))
+	)
+	if body == null:
+		return null
+	body.replica = true
+	body.use_bot_skin = bool(spawn.get("bot_skin", true))
+	body.fighter_id = int(spawn.get("fighter_id", 0))
+	return body
+
+
+func replica_kind() -> StringName:
+	return REPLICA_KIND
+
+
+func replica_spawn() -> Dictionary:
+	return {
+		"character": int(character),
+		"skin": skin_override_path,
+		"bot_skin": use_bot_skin,
+		"fighter_id": fighter_id,
+	}
+
+
+func replica_state() -> Dictionary:
+	var health: Damageable = get_node_or_null("Damageable") as Damageable
+	return {
+		"transform": global_transform,
+		"facing":
+		(
+			_visual_root.basis.get_rotation_quaternion()
+			if _visual_root != null
+			else Quaternion.IDENTITY
+		),
+		"anim": _anim_state,
+		"in_play": _in_play,
+		"health": health.health if health != null else 0.0,
+		"team": health.team if health != null else Damageable.NO_TEAM,
+		"item": hand_item,
+		"torch": _skin != null and _skin.is_torch_equipped(),
+	}
+
+
+func apply_replica_state(state: Dictionary, glide: bool) -> void:
+	_replica_glide = glide
+	_replica_transform = state.get("transform", global_transform)
+	_replica_facing = state.get("facing", _replica_facing)
+	if not glide or not is_inside_tree():
+		_follow_replica(0.0)
+	var in_play: bool = bool(state.get("in_play", _in_play))
+	if in_play != _in_play:
+		set_in_play(in_play)
+	var health: Damageable = get_node_or_null("Damageable") as Damageable
+	if health != null:
+		health.show_health(float(state.get("health", health.health)))
+		health.team = int(state.get("team", health.team))
+	var item: int = int(state.get("item", hand_item))
+	if item >= 0 and item != hand_item:
+		apply_hand_item(item as PlayerItems.Item)
+	if _skin != null:
+		var anim: String = str(state.get("anim", ""))
+		if not anim.is_empty():
+			_set_anim_state(_skin, anim)
+		if bool(state.get("torch", false)) != _skin.is_torch_equipped():
+			_skin.toggle_torch()
+
+
+func _process(delta: float) -> void:
+	if not replica:
+		return
+	_follow_replica(delta)
+	# Far from this machine's player a copy stops animating, as a far bot does on the host.
+	var frame: int = Engine.get_process_frames()
+	if frame >= _tier_check_frame:
+		_tier_check_frame = frame + TIER_CHECK_FRAMES
+		_update_tier(FighterRegistry.distance_to_nearest_human(get_tree(), global_position))
+
+
+## A copy glides toward where the host has it (or is put there, gliding off).
+func _follow_replica(delta: float) -> void:
+	global_transform = CharacterReplicas.glide_toward(
+		global_transform, _replica_transform, delta, _replica_glide and delta > 0.0
+	)
+	if _visual_root == null:
+		return
+	var facing: Quaternion = _visual_root.basis.get_rotation_quaternion()
+	if _replica_glide and delta > 0.0:
+		facing = facing.slerp(_replica_facing, 1.0 - exp(-CharacterReplicas.GLIDE_RATE * delta))
+	else:
+		facing = _replica_facing
+	_visual_root.basis = Basis(facing).scaled(_visual_root.basis.get_scale())
+
+
 # --- Terrain editing, inventory and the HUD (the local player only) ---------------------------
 
 
@@ -394,6 +514,7 @@ func apply_hand_item(item: PlayerItems.Item) -> void:
 				if terrain_hud_layer != null and terrain_hud_layer.has_method("set_edit_mode"):
 					terrain_hud_layer.set_edit_mode(TerrainBrush.EditMode.OFF)
 	PlayerItems.apply_weapon_visual(skin, item)
+	hand_item = item
 	_sync_item_menu(item)
 
 

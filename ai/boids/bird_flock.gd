@@ -13,6 +13,9 @@ const WING_FLAP_SHADER: Shader = preload("res://ai/boids/wasp_wing_flap.gdshader
 const FULL_RATE_BIRD_COUNT: int = 24
 const UNKNOWN_ALTITUDE: float = -INF
 
+## The drone meshes built so far, by scene path (one for every flock and copy).
+static var _drone_meshes: Dictionary = {}
+
 @export_group("Flock")
 @export var enabled: bool = true
 ## Build bird_count members on ready. Game modes turn this off and call spawn_wave() instead.
@@ -160,11 +163,11 @@ func disperse() -> void:
 
 func _build_bird_multimesh() -> void:
 	if _bird_multimesh_instance == null:
-		var mesh: Mesh = _make_drone_mesh()
+		var mesh: Mesh = drone_mesh_from(drone_scene)
 		if mesh != null:
 			_bird_mesh_offset = _make_drone_offset(mesh)
 		else:
-			mesh = _make_cone_mesh()
+			mesh = cone_mesh()
 			_bird_mesh_offset = _make_bird_mesh_offset()
 
 		var multimesh := MultiMesh.new()
@@ -194,11 +197,20 @@ func _apply_graphics_quality(low_quality: bool) -> void:
 	)
 
 
-## Low-detail wasp mesh (frozen in flight, built by create_bugs.py --drone) with buzzing wings.
-func _make_drone_mesh() -> Mesh:
-	if drone_scene == null:
+## How a bird is drawn: its mesh's place on it (CharacterReplicas copies of the flock's birds
+## draw themselves the same way).
+func bird_mesh_offset() -> Transform3D:
+	return _bird_mesh_offset
+
+
+## Low-detail wasp mesh (frozen in flight, built by create_bugs.py --drone) with buzzing wings,
+## one per drone scene (null for none).
+static func drone_mesh_from(scene: PackedScene) -> Mesh:
+	if scene == null:
 		return null
-	var drone_root: Node = drone_scene.instantiate()
+	if _drone_meshes.has(scene.resource_path):
+		return _drone_meshes[scene.resource_path]
+	var drone_root: Node = scene.instantiate()
 	var source: MeshInstance3D = (
 		(
 			drone_root
@@ -217,6 +229,7 @@ func _make_drone_mesh() -> Mesh:
 			var wing_material := ShaderMaterial.new()
 			wing_material.shader = WING_FLAP_SHADER
 			mesh.surface_set_material(surface_index, wing_material)
+	_drone_meshes[scene.resource_path] = mesh
 	return mesh
 
 
@@ -230,7 +243,7 @@ func _make_drone_offset(mesh: Mesh) -> Transform3D:
 	)
 
 
-func _make_cone_mesh() -> Mesh:
+static func cone_mesh() -> Mesh:
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.0
 	cone.bottom_radius = BIRD_CONE_RADIUS

@@ -33,6 +33,8 @@ enum Task { SLEEP, HOME, WANDER, EAT, RAID, FIGHT, FLEE, DEAD }
 const GROUP: StringName = &"giant"
 ## A team of its own: no bug's shot is friendly fire to it, and its bite hurts every bug.
 const TEAM: int = 950
+## Its kind among the characters every player sees (CharacterReplicas).
+const REPLICA_KIND: StringName = &"mouse"
 
 ## Its body, in world metres (forward is -Z, its feet at the origin): the collision capsule
 ## lying along it, and its mouth.
@@ -113,6 +115,9 @@ var health: Damageable
 var task: Task = Task.SLEEP
 ## Pieces eaten this night.
 var eaten: int = 0
+## A copy of the host's mouse on another machine (CharacterReplicas): it goes where the host's
+## goes, posed as it is, and decides nothing.
+var replica: bool = false
 
 var _model: MouseModel
 var _shape: CollisionShape3D
@@ -142,6 +147,14 @@ var _stuck_from: Vector3 = Vector3.ZERO
 var _hops: int = 0
 ## Walking on the terrain's own heights (its ground not built).
 var _ghost: bool = false
+## How it is shown (every machine draws it from these): its pose, its pace, and how many bites
+## it has made (a copy lunges when the count goes up).
+var _shown_pose: MouseModel.Pose = MouseModel.Pose.SLEEP
+var _shown_speed: float = 0.0
+var _bites: int = 0
+var _last_position: Vector3 = Vector3.ZERO
+var _replica_transform: Transform3D = Transform3D.IDENTITY
+var _replica_glide: bool = true
 
 
 ## A mouse at its nest under parent (in the tree).
@@ -183,11 +196,16 @@ func _init() -> void:
 
 func _ready() -> void:
 	add_to_group(GROUP)
+	if replica:
+		_shape.disabled = true
+		return
+	add_to_group(CharacterReplicas.GROUP)
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
 	_yaw = randf() * TAU
 	rotation.y = _yaw
 	_stuck_from = global_position
+	_last_position = global_position
 
 
 func is_alive() -> bool:
@@ -205,10 +223,18 @@ func is_home(radius: float = HOME_RADIUS) -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if replica:
+		global_transform = CharacterReplicas.glide_toward(
+			global_transform, _replica_transform, delta, _replica_glide
+		)
+		_model.pose(delta, _shown_speed, _shown_pose)
+		return
 	if not Authority.is_host():
 		return
 	if task == Task.DEAD:
-		_model.pose(delta, 0.0, MouseModel.Pose.DEAD)
+		_shown_pose = MouseModel.Pose.DEAD
+		_shown_speed = 0.0
+		_model.pose(delta, 0.0, _shown_pose)
 		return
 	if map != null and map.is_out_of_bounds(global_position):
 		global_position = nest
@@ -256,7 +282,11 @@ func _physics_process(delta: float) -> void:
 	)
 	if (task == Task.EAT and _chew > 0.0) or (task == Task.RAID and goal == Vector3.INF):
 		pose = MouseModel.Pose.EAT
-	_model.pose(delta, _flat(velocity).length(), pose)
+	_shown_pose = pose
+	# Measured, so a walk on the terrain's own heights (no velocity) shows its stride too.
+	_shown_speed = _flat(global_position - _last_position).length() / maxf(delta, 0.0001)
+	_last_position = global_position
+	_model.pose(delta, _shown_speed, _shown_pose)
 
 
 ## What to do now, from the night, its hunger, its hurt and what it smells.
@@ -367,6 +397,7 @@ func _bite(target: Node3D) -> void:
 	if _bite_cooldown > 0.0:
 		return
 	_bite_cooldown = BITE_SECONDS
+	_bites += 1
 	_model.snap()
 	var target_health: Damageable = target.get_node_or_null("Damageable") as Damageable
 	if target_health != null:
@@ -416,6 +447,50 @@ func _on_died() -> void:
 	velocity = Vector3.ZERO
 	_shape.disabled = true
 	slain.emit()
+
+
+# --- Seen by every player (CharacterReplicas) ------------------------------------------------
+
+
+## A copy of a host's mouse (unparented).
+static func make_replica(_spawn: Dictionary) -> Mouse:
+	var mouse := Mouse.new()
+	mouse.replica = true
+	return mouse
+
+
+func replica_kind() -> StringName:
+	return REPLICA_KIND
+
+
+func replica_spawn() -> Dictionary:
+	return {}
+
+
+func replica_state() -> Dictionary:
+	return {
+		"transform": global_transform,
+		"pose": int(_shown_pose),
+		"speed": _shown_speed,
+		"bites": _bites,
+		"health": health.health,
+	}
+
+
+func apply_replica_state(shown: Dictionary, glide: bool) -> void:
+	_replica_glide = glide
+	_replica_transform = shown.get("transform", global_transform)
+	if not glide or not is_inside_tree():
+		global_transform = _replica_transform
+	_shown_pose = int(shown.get("pose", _shown_pose)) as MouseModel.Pose
+	_shown_speed = float(shown.get("speed", _shown_speed))
+	var bites: int = int(shown.get("bites", _bites))
+	if bites > _bites:
+		_model.snap()
+	_bites = bites
+	health.show_health(float(shown.get("health", health.health)))
+	if _shown_pose == MouseModel.Pose.DEAD:
+		task = Task.DEAD
 
 
 # --- Moving -------------------------------------------------------------------------------------

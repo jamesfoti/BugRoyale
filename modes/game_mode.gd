@@ -9,7 +9,9 @@ extends Node
 ## it: _update_match, _on_fighter_died and everything they call run only on the authority
 ## (Authority.is_host()); _status_text and _present read nothing the host would not have sent.
 ## What a client needs is a mode's state snapshot (_snapshot_state / _apply_state) plus the
-## announcements and the end of the match, which go out as signals.
+## announcements and the end of the match, which go out as signals, plus the characters: every
+## bug, the queen and her eggs, the mouse and the hornets travel as CharacterReplicas.snapshot,
+## which a client turns into copies of them all.
 
 ## The host told everyone something (shown on every HUD).
 signal announced(text: String, seconds: float)
@@ -123,8 +125,8 @@ func _present() -> void:
 	hud.set_status(_status_text())
 
 
-## The mode's own fields a client needs to show the match (stages, timers, scores). Fighters,
-## bodies and health travel separately.
+## The mode's own fields a client needs to show the match (stages, timers, scores). The
+## characters (bodies, where they are, their health) travel separately (CharacterReplicas).
 func _snapshot_state() -> Dictionary:
 	return {}
 

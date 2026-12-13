@@ -148,7 +148,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if terrain == null or not _spawned or not _in_play or _held_for_ground:
+	if replica or terrain == null or not _spawned or not _in_play or _held_for_ground:
 		return
 	delta = begin_physics_frame(delta)
 	if delta < 0.0:

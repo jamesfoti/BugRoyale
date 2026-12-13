@@ -32,6 +32,8 @@ const SHELL_COLOR := Color(0.98, 0.95, 0.86)
 const CROWN_COLOR := Color(1.0, 0.78, 0.2)
 const GEM_COLOR := Color(0.85, 0.1, 0.15)
 const CROWN_POINTS: int = 5
+## Her kind among the characters every player sees (CharacterReplicas).
+const REPLICA_KIND: StringName = &"queen"
 
 var state: State = State.CARRIED
 var up: Vector3 = Vector3.UP
@@ -44,11 +46,16 @@ var sheltered: bool = false
 ## The set-down egg has had its food (the mode keeps this current): it rocks, ready to hatch at
 ## dawn.
 var fed: bool = false
+## A copy of the host's queen on another machine (CharacterReplicas): where she is, egg or
+## queen, and her health come from the host; she decides nothing.
+var replica: bool = false
 
 var _time: float = 0.0
 ## The egg (shell and crown) and the queen's body, one shown at a time.
 var _egg: Node3D
 var _body: Node3D
+var _replica_position: Vector3 = Vector3.ZERO
+var _replica_glide: bool = true
 
 
 ## Puts the queen's egg on the map at a point, on a team (so the colony's own shots never hurt
@@ -66,6 +73,8 @@ static func spawn(parent: Node, at: Vector3, up_here: Vector3, team: int) -> Que
 
 func _ready() -> void:
 	add_to_group(GROUP)
+	if not replica:
+		add_to_group(CharacterReplicas.GROUP)
 	health = Damageable.new()
 	health.name = "Damageable"
 	health.max_health = MAX_HEALTH
@@ -77,16 +86,20 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if replica:
+		global_transform = CharacterReplicas.glide_toward(
+			global_transform, Transform3D(global_basis, _replica_position), delta, _replica_glide
+		)
 	match state:
 		State.CARRIED:
-			if bearer != null and bearer.is_alive():
+			if not replica and bearer != null and bearer.is_alive():
 				global_position = _on_back_of(bearer)
 		State.HATCHING:
 			# Fed, the shell rocks now and then: something inside is ready.
 			var shake: float = 0.12 * maxf(sin(_time * 1.3), 0.0) if fed else 0.0
 			_egg.rotation = Vector3(sin(_time * 21.0), 0.0, cos(_time * 17.0)) * shake
 		State.SETTLED:
-			if sheltered and health.is_alive():
+			if not replica and sheltered and health.is_alive():
 				health.heal(MEND_PER_SECOND * delta)
 
 
@@ -152,6 +165,48 @@ func _show_hatched(out: bool) -> void:
 func _on_back_of(fighter: Fighter) -> Vector3:
 	var behind: Vector3 = -fighter.body.get_view_flat_forward() * CARRY_BEHIND
 	return fighter.get_position() + behind + up * (CARRY_HEIGHT + 0.04 * sin(_time * 6.0))
+
+
+# --- Seen by every player (CharacterReplicas) ------------------------------------------------
+
+
+## A copy of a host's queen, from her replica_spawn (unparented).
+static func make_replica(spawn: Dictionary) -> QueenAnt:
+	var queen := QueenAnt.new()
+	queen.replica = true
+	queen.up = spawn.get("up", Vector3.UP)
+	return queen
+
+
+func replica_kind() -> StringName:
+	return REPLICA_KIND
+
+
+func replica_spawn() -> Dictionary:
+	return {"up": up}
+
+
+func replica_state() -> Dictionary:
+	return {
+		"position": global_position,
+		"state": int(state),
+		"fed": fed,
+		"health": health.health if health != null else 0.0,
+	}
+
+
+func apply_replica_state(shown: Dictionary, glide: bool) -> void:
+	_replica_glide = glide
+	_replica_position = shown.get("position", global_position)
+	if not glide or not is_inside_tree():
+		global_position = _replica_position
+	var new_state: State = int(shown.get("state", state)) as State
+	if new_state != state:
+		state = new_state
+		_egg.rotation = Vector3.ZERO
+		_show_hatched(state == State.SETTLED)
+	fed = bool(shown.get("fed", fed))
+	health.show_health(float(shown.get("health", health.health)))
 
 
 # --- Looks --------------------------------------------------------------------------------------

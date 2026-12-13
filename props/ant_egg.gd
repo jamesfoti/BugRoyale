@@ -9,9 +9,13 @@ const GROUP: StringName = &"ant_egg"
 const MAX_HEALTH: float = 30.0
 const SHELL_COLOR := Color(0.97, 0.94, 0.86)
 const RADIUS: float = 0.28
+## Its kind among the characters every player sees (CharacterReplicas).
+const REPLICA_KIND: StringName = &"ant_egg"
 
 var health: Damageable
 var up: Vector3 = Vector3.UP
+## A copy of the host's egg on another machine (CharacterReplicas).
+var replica: bool = false
 
 
 ## Puts an egg on the map at a point, on a team (the colony's own shots never hurt it).
@@ -27,6 +31,8 @@ static func spawn(parent: Node, at: Vector3, up_here: Vector3, team: int) -> Ant
 
 func _ready() -> void:
 	add_to_group(GROUP)
+	if not replica:
+		add_to_group(CharacterReplicas.GROUP)
 	health = Damageable.new()
 	health.name = "Damageable"
 	health.max_health = MAX_HEALTH
@@ -55,3 +61,29 @@ func _ready() -> void:
 
 func is_alive() -> bool:
 	return health != null and health.is_alive()
+
+
+## A copy of a host's egg, from its replica_spawn (unparented).
+static func make_replica(spawn: Dictionary) -> AntEgg:
+	var egg := AntEgg.new()
+	egg.replica = true
+	egg.up = spawn.get("up", Vector3.UP)
+	return egg
+
+
+func replica_kind() -> StringName:
+	return REPLICA_KIND
+
+
+func replica_spawn() -> Dictionary:
+	return {"up": up}
+
+
+func replica_state() -> Dictionary:
+	return {"position": global_position, "health": health.health if health != null else 0.0}
+
+
+## Eggs lie still: put where the host has it.
+func apply_replica_state(shown: Dictionary, _glide: bool) -> void:
+	global_position = shown.get("position", global_position)
+	health.show_health(float(shown.get("health", health.health)))

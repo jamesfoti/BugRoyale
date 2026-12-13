@@ -16,7 +16,10 @@ extends Node
 ## brains=0 to switch the bots' AI off once the match starts (what the bodies alone cost),
 ## ghosts=0 to keep every far bot in its body, clock=<n> to run the day
 ## cycle n times faster (Burrow's nights), save=1 to let a persistent mode write to the
-## player's worlds (off here by default: a smoke run must not touch them). The result line starts
+## player's worlds (off here by default: a smoke run must not touch them), replicas=0 to leave
+## out the check that a client would see every character as the host has it (a mirror of
+## copies built from the host's snapshot every REPLICA_FRAMES frames, compared at the end:
+## "replicas=ok(n)"). The result line starts
 ## with "SMOKE RESULT" so a script can grep for it, and carries the average and worst physics
 ## and process frame times in milliseconds after a warm-up; "SMOKE FAIL" means the match never
 ## started.
@@ -26,6 +29,11 @@ const DEFAULT_MODE: String = "slayer"
 const DEFAULT_FRAMES: int = 900
 ## Give up waiting for the match to start after this many physics frames.
 const START_TIMEOUT_FRAMES: int = 3600
+## How often the replica mirror takes a snapshot, and how long the timing looks away after it
+## built copies (making a bug's skin is a spike, and the frame time monitors hold the worst
+## frame of each second: left in, the check would read as the game's cost).
+const REPLICA_FRAMES: int = 30
+const REPLICA_BUILD_SKIP_FRAMES: int = 150
 
 
 func _ready() -> void:
@@ -55,6 +63,7 @@ func _ready() -> void:
 	runner.frames_to_run = int(options.get("frames", DEFAULT_FRAMES))
 	runner.drive_local = str(options.get("drive", "0")) == "1"
 	runner.brains_off = str(options.get("brains", "1")) == "0"
+	runner.check_replicas = str(options.get("replicas", "1")) == "1"
 	get_tree().root.add_child.call_deferred(runner)
 	print("[SmokeTest] %s on %s for %d frames." % [mode_id, map_id, runner.frames_to_run])
 	get_tree().change_scene_to_file.call_deferred("res://scenes/loading_screen.tscn")
@@ -78,6 +87,7 @@ class Runner:
 	var frames_to_run: int = DEFAULT_FRAMES
 	var drive_local: bool = false
 	var brains_off: bool = false
+	var check_replicas: bool = true
 
 	var _mode: GameMode
 	var _frames_run: int = 0
@@ -92,6 +102,11 @@ class Runner:
 	var _process_total: float = 0.0
 	var _process_peak: float = 0.0
 	var _play_ready_logged: bool = false
+	## Copies of every character from the host's snapshot, as a client would build them.
+	var _mirror: CharacterReplicas
+	## No timing samples up to this frame (the mirror built copies), and how many were taken.
+	var _untimed_until: int = 0
+	var _timed_frames: int = 0
 
 	func _physics_process(_delta: float) -> void:
 		if (
@@ -145,6 +160,8 @@ class Runner:
 					fighter.brain.enabled = false
 		if drive_local:
 			_drive_local_player()
+		if check_replicas and (_frames_run == 1 or _frames_run % REPLICA_FRAMES == 0):
+			_mirror_characters()
 		if _frames_run == 120:
 			_test_terrain_edits()
 		if _frames_run % 300 == 0:
@@ -282,10 +299,38 @@ class Runner:
 			)
 		)
 
+	## Brings the mirror up to the host's snapshot (built the first time): inert copies beside
+	## the real characters, jumping straight to where they are.
+	func _mirror_characters() -> Dictionary:
+		var characters: Dictionary = CharacterReplicas.snapshot(get_tree())
+		if _mirror == null or not is_instance_valid(_mirror):
+			_mirror = CharacterReplicas.new()
+			_mirror.name = "ReplicaMirror"
+			_mirror.inert = true
+			_mirror.glide = false
+			_mode.get_parent().add_child(_mirror)
+		if _mirror.apply(characters) > 0:
+			_untimed_until = _frames_run + REPLICA_BUILD_SKIP_FRAMES
+		return characters
+
+	## "ok(n)" when a client would see all n characters as the host has them, else the count of
+	## differences (the first few printed); "off" when not checked.
+	func _replica_result() -> String:
+		if not check_replicas:
+			return "off"
+		var characters: Dictionary = _mirror_characters()
+		var differences: PackedStringArray = _mirror.differences(characters)
+		if differences.is_empty():
+			return "ok(%d)" % characters.size()
+		for line: String in differences.slice(0, 5):
+			print("[SmokeTest] Replica: %s" % line)
+		return "MISMATCH(%d)" % differences.size()
+
 	## The last frame's physics and process times (the whole step, scripts included).
 	func _sample_frame_times() -> void:
-		if _frames_run <= WARM_UP_FRAMES:
+		if _frames_run <= WARM_UP_FRAMES or _frames_run <= _untimed_until:
 			return
+		_timed_frames += 1
 		var physics: float = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
 		var process: float = Performance.get_monitor(Performance.TIME_PROCESS)
 		_physics_total += physics
@@ -364,11 +409,12 @@ class Runner:
 		var state: Dictionary = _mode.snapshot_state()
 		_mode.apply_state(state)
 		var roundtrip: String = "ok" if _mode._status_text() == status_before else "MISMATCH"
+		var replicas: String = _replica_result()
 		print(
 			(
 				(
 					"SMOKE RESULT: fighters=%d alive=%d moved=%d shooters=%d shots=%d deaths=%d "
-					+ "over=%s state_roundtrip=%s physics_ms=%.2f/%.1f "
+					+ "over=%s state_roundtrip=%s replicas=%s physics_ms=%.2f/%.1f "
 					+ "process_ms=%.2f/%.1f status='%s'"
 				)
 				% [
@@ -380,9 +426,10 @@ class Runner:
 					total_deaths,
 					str(_mode.match_over),
 					roundtrip,
-					_physics_total / maxi(_frames_run - WARM_UP_FRAMES, 1) * 1000.0,
+					replicas,
+					_physics_total / maxi(_timed_frames, 1) * 1000.0,
 					_physics_peak * 1000.0,
-					_process_total / maxi(_frames_run - WARM_UP_FRAMES, 1) * 1000.0,
+					_process_total / maxi(_timed_frames, 1) * 1000.0,
 					_process_peak * 1000.0,
 					_mode._status_text()
 				]
