@@ -10,6 +10,12 @@
 // the coarse ground neither shows nor shades there.
 #include "chunked_terrain_world.h"
 
+#include "lake_map.h"
+#include "river_map.h"
+#include "terrain_liquids.h"
+
+#include <godot_cpp/classes/resource_loader.hpp>
+
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/time.hpp>
@@ -46,6 +52,23 @@ Ref<TerrainSettings> ChunkedTerrainWorld::lod_settings() {
 	settings->liquids_enabled = false;
 	settings->loose_rock_voxels = 0;
 	settings->cached_field.unref();
+	// Thin structures made at least a coarse voxel thick, or the coarse samples catch them only
+	// here and there (a bed's sheet-metal wall showed its soil through): a hollow stadium's
+	// shell grows inwards, so its outside stays put; a box grows round its middle.
+	double least = settings->voxel_size;
+	Array thick;
+	for (int index = 0; index < settings->solids.size(); index++) {
+		Dictionary solid = ((Dictionary)settings->solids[index]).duplicate();
+		if (solid.has("shell") && (double)solid["shell"] > 0.0 && (double)solid["shell"] < least) {
+			solid["shell"] = least;
+		}
+		if (solid.has("half_extents")) {
+			Vector3 half = solid["half_extents"];
+			solid["half_extents"] = half.max(Vector3(1, 1, 1) * (real_t)(least * 0.5));
+		}
+		thick.push_back(solid);
+	}
+	settings->solids = thick;
 	return settings;
 }
 
@@ -102,6 +125,15 @@ void ChunkedTerrainWorld::lod_start() {
 		lod_blocks[block].queued = true;
 	}
 	lod_total = (int)order.size();
+	// The water's columns, a piece's span a side.
+	int span = ChunkClusters::SPAN * LOD_PIECE;
+	lod_water_queue.clear();
+	lod_water_at = 0;
+	for (int column_z = 0; column_z * span < stream_grid.z; column_z++) {
+		for (int column_x = 0; column_x * span < stream_grid.x; column_x++) {
+			lod_water_queue.push_back(Vector2i(column_x, column_z));
+		}
+	}
 }
 
 Vector3 ChunkedTerrainWorld::lod_focus() const {
@@ -184,6 +216,126 @@ void ChunkedTerrainWorld::lod_tick() {
 		}
 	}
 	lod_stitch_pieces(now);
+	// The far water, a column or two a frame (a few thousand reads of the water plans each).
+	uint64_t water_started = Time::get_singleton()->get_ticks_usec();
+	while (lod_water_at < lod_water_queue.size() &&
+			Time::get_singleton()->get_ticks_usec() - water_started < ChunkClusters::STITCH_BUDGET_USEC) {
+		lod_build_water(lod_water_queue[lod_water_at]);
+		lod_water_at++;
+	}
+}
+
+void ChunkedTerrainWorld::lod_build_water(const Vector2i &p_column) {
+	Ref<WorldDensity> density = _get_bake_density();
+	if (density.is_null()) {
+		return;
+	}
+	Ref<LakeMap> lakes = density->get_lakes();
+	Ref<RiverMap> rivers = density->get_rivers();
+	if (lakes.is_null() && rivers.is_null()) {
+		return;
+	}
+	// The water's surface on a grid of the coarse voxel's size over the column: a lake's level,
+	// or a river's bed and its water's depth; -INF where there is none.
+	double step = get_world_step() * ChunkClusters::SPAN;
+	double side = chunk_size * ChunkClusters::SPAN * LOD_PIECE;
+	int cells = MAX((int)Math::round(side / step), 1);
+	Vector3 origin = get_global_position();
+	Vector3 corner = origin + _chunk_corner_local(Vector3i(), Ref<TerrainSettings>());
+	double start_x = (double)corner.x + p_column.x * side;
+	double start_z = (double)corner.z + p_column.y * side;
+	LocalVector<double> levels;
+	levels.resize((cells + 1) * (cells + 1));
+	bool any = false;
+	for (int row = 0; row <= cells; row++) {
+		for (int column = 0; column <= cells; column++) {
+			double world_x = start_x + column * step;
+			double world_z = start_z + row * step;
+			double level = lakes.is_valid() ? lakes->level_at(world_x, world_z) : -tmath::INF_D;
+			if (level == -tmath::INF_D && rivers.is_valid()) {
+				double water = rivers->water_depth_at(world_x, world_z);
+				if (water > 0.0) {
+					level = density->sample_open_terrain_height(world_x, world_z) + water;
+				}
+			}
+			levels[row * (cells + 1) + column] = level;
+			any = any || level != -tmath::INF_D;
+		}
+	}
+	MeshInstance3D *node = lod_water.has(p_column) ? lod_water[p_column] : nullptr;
+	if (!any) {
+		if (node != nullptr) {
+			node->set_visible(false);
+		}
+		return;
+	}
+	PackedVector3Array vertices;
+	PackedVector3Array normals;
+	PackedColorArray colors;
+	PackedInt32Array indices;
+	Color tint = TerrainLiquids::kind_color(TerrainLiquids::KIND_WATER);
+	for (int row = 0; row < cells; row++) {
+		for (int column = 0; column < cells; column++) {
+			double corners[4] = { levels[row * (cells + 1) + column], levels[row * (cells + 1) + column + 1],
+				levels[(row + 1) * (cells + 1) + column + 1], levels[(row + 1) * (cells + 1) + column] };
+			if (corners[0] == -tmath::INF_D || corners[1] == -tmath::INF_D || corners[2] == -tmath::INF_D ||
+					corners[3] == -tmath::INF_D) {
+				continue;
+			}
+			int first = vertices.size();
+			double xs[4] = { 0.0, 1.0, 1.0, 0.0 };
+			double zs[4] = { 0.0, 0.0, 1.0, 1.0 };
+			for (int corner_index = 0; corner_index < 4; corner_index++) {
+				// In the terrain's own space (the sheet hangs under it).
+				vertices.push_back(Vector3((real_t)(start_x + (column + xs[corner_index]) * step - origin.x),
+						(real_t)(corners[corner_index] - origin.y),
+						(real_t)(start_z + (row + zs[corner_index]) * step - origin.z)));
+				normals.push_back(Vector3(0, 1, 0));
+				colors.push_back(tint);
+			}
+			indices.push_back(first);
+			indices.push_back(first + 1);
+			indices.push_back(first + 2);
+			indices.push_back(first);
+			indices.push_back(first + 2);
+			indices.push_back(first + 3);
+		}
+	}
+	if (indices.is_empty()) {
+		if (node != nullptr) {
+			node->set_visible(false);
+		}
+		return;
+	}
+	Array arrays;
+	arrays.resize(Mesh::ARRAY_MAX);
+	arrays[Mesh::ARRAY_VERTEX] = vertices;
+	arrays[Mesh::ARRAY_NORMAL] = normals;
+	arrays[Mesh::ARRAY_COLOR] = colors;
+	arrays[Mesh::ARRAY_INDEX] = indices;
+	Ref<ArrayMesh> mesh;
+	mesh.instantiate();
+	mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+	if (node == nullptr) {
+		node = memnew(MeshInstance3D);
+		node->set_name("LodWater_" + itos(p_column.x) + "_" + itos(p_column.y));
+		node->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+		add_child(node);
+		lod_water.insert(p_column, node);
+	}
+	node->set_mesh(mesh);
+	node->set_material_override(get_lod_water_material());
+	node->set_visible(true);
+}
+
+Ref<Material> ChunkedTerrainWorld::get_lod_water_material() {
+	if (lod_water_material.is_null()) {
+		Ref<Material> water = ResourceLoader::get_singleton()->load("res://materials/terrain_liquid.tres");
+		if (water.is_valid()) {
+			lod_water_material = water->duplicate();
+		}
+	}
+	return lod_water_material;
 }
 
 void ChunkedTerrainWorld::lod_stitch_pieces(uint64_t p_now) {
@@ -300,6 +452,15 @@ void ChunkedTerrainWorld::lod_clear() {
 	}
 	lod_pieces.clear();
 	lod_pieces_stale.clear();
+	for (const KeyValue<Vector2i, MeshInstance3D *> &entry : lod_water) {
+		if (entry.value != nullptr && entry.value->get_parent() == this) {
+			remove_child(entry.value);
+			entry.value->queue_free();
+		}
+	}
+	lod_water.clear();
+	lod_water_queue.clear();
+	lod_water_at = 0;
 	lod_blocks.clear();
 	lod_queue.clear();
 	lod_queue_at = 0;

@@ -305,6 +305,9 @@ public:
 	void set_lod_enabled(bool p_value) { lod_enabled = p_value; }
 	bool get_lod_enabled() const { return lod_enabled; }
 	Ref<Material> get_lod_material();
+	// The far water's copy of the liquids' material.
+	Ref<Material> get_lod_water_material();
+	int get_lod_water_count() const { return (int)lod_water.size(); }
 	bool is_lod_ready() const;
 	Vector2i get_lod_progress() const { return Vector2i(lod_done, lod_total); }
 	int get_lod_piece_count() const { return (int)lod_pieces.size(); }
@@ -368,6 +371,12 @@ protected:
 	uint32_t lod_queue_at = 0;
 	LodJob lod_job;
 	Ref<Material> lod_material;
+	// The far water: the lakes' and rivers' surfaces past the ring, a sheet a piece's column
+	// (its x and z), made from the water plans (LakeMap, RiverMap) a few columns a frame.
+	HashMap<Vector2i, MeshInstance3D *> lod_water;
+	LocalVector<Vector2i> lod_water_queue;
+	uint32_t lod_water_at = 0;
+	Ref<Material> lod_water_material;
 	bool lod_enabled = true;
 	bool lod_started = false;
 	int lod_total = 0;
@@ -382,6 +391,7 @@ protected:
 	void lod_stitch_pieces(uint64_t p_now);
 	void lod_stitch_piece(const Vector3i &p_piece);
 	void lod_mark_edited(const AABB &p_bounds);
+	void lod_build_water(const Vector2i &p_column);
 	void lod_wait();
 	void lod_clear();
 	bool rebuild_queued = false;

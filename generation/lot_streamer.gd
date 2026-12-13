@@ -189,20 +189,31 @@ func _find_cut_materials() -> void:
 		if plants == null:
 			continue
 		for child: Node in plants.get_children():
-			if child is GeometryInstance3D:
+			if child is GeometryInstance3D and not child.is_in_group(TiledMultiMesh.FAR_GROUP):
 				materials.append((child as GeometryInstance3D).material_override)
 	for material: Variant in materials:
 		_take_cut_material(material as ShaderMaterial)
+	# The far detail (the plants' far tiles): only past the full-detail ring.
+	for far_node: Node in get_tree().get_nodes_in_group(TiledMultiMesh.FAR_GROUP):
+		if far_node is GeometryInstance3D:
+			_take_far_material((far_node as GeometryInstance3D).material_override as ShaderMaterial)
 	# The far ground: everything past the full-detail ring, a few metres into it so no crack
 	# shows where they meet.
 	for terrain: ChunkedTerrainWorld in MapInfo.terrain_worlds(get_tree()):
 		if not terrain.lod_enabled or not terrain.stream_surface:
 			continue
-		var far: ShaderMaterial = terrain.get_lod_material() as ShaderMaterial
-		if far != null and not _cut_materials.has(far):
-			far.set_shader_parameter(&"draw_distance", 0.0)
-			far.set_shader_parameter(&"draw_from", maxf(view - FAR_OVERLAP, 1.0))
-			_cut_materials.append(far)
+		_take_far_material(terrain.get_lod_material() as ShaderMaterial)
+		_take_far_material(terrain.get_lod_water_material() as ShaderMaterial)
+
+
+## A far detail's material: drawn only past the full-detail ring (a few metres into it, so no
+## crack shows where they meet), out to the map's end.
+func _take_far_material(far: ShaderMaterial) -> void:
+	if far == null or _cut_materials.has(far):
+		return
+	far.set_shader_parameter(&"draw_distance", 0.0)
+	far.set_shader_parameter(&"draw_from", maxf(view - FAR_OVERLAP, 1.0))
+	_cut_materials.append(far)
 
 
 func _take_cut_material(material: ShaderMaterial) -> void:
@@ -223,7 +234,10 @@ func cut_off(shown: GeometryInstance3D) -> void:
 	var half: float
 	var terrain: ChunkedTerrainWorld = shown.get_parent() as ChunkedTerrainWorld
 	if terrain != null and String(shown.name).begins_with("Lod_"):
-		# The far ground: drawn out to the map's end (its shader leaves out the near ring).
+		# The far ground and water: drawn out to the map's end (their shader leaves out the
+		# near ring).
+		return
+	if shown.is_in_group(TiledMultiMesh.FAR_GROUP):
 		return
 	if shown is TerrainChunk:
 		if terrain == null:

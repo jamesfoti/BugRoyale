@@ -828,7 +828,13 @@ ring, in every pass (`draw_from`, set by `LotStreamer` 4 m inside the ring), so 
 shows nor shades there. With it built, the haze opens to clear air (`get_built_reach` is
 the nearest hole in the full-detail ring, or none): from inside the house its far end is
 drawn, not a haze. Seed 7: the spawn 2.0 ms a frame (521 draw calls), in the house 3.3 ms.
-Not in it: the grass and other objects past the ring, and the lakes' water.
+Structures thinner than a coarse voxel are thickened in the coarse build only (a bed's wall
+inwards, a box round its middle), or the far beds showed their soil through. The far water is
+the lakes' and rivers' surfaces from their plans (`LakeMap.level_at`, `RiverMap`), a sheet of
+4 m cells a piece's column, in a copy of the liquids' material cut the same way. The far
+grass is the garden's plants again, one in three at 1.6 times the size, in 256 m tiles with
+their own material and no shadow (`TiledMultiMesh`'s far share, the `far_detail` group); a
+dig or a fire reaches the far copy too. Not in it: the other objects past the ring.
 
 **Surface streaming.** A map with `stream_surface` on (the backyard) keeps no chunk for good:
 the surface streams as the underground does. Its ground stands within `surface_view` (672 m

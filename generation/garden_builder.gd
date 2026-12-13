@@ -50,6 +50,10 @@ const PLANT_CLEAR_MARGIN: float = 1.0
 ## The cells (world metres) the drawn plants are filed in by where they stand, so a dig looks
 ## only at the plants round it, not at every tuft in the yard.
 const PLANT_CELL: float = 8.0
+## Past the full-detail ring, one plant in FAR_PLANT_EVERY is drawn, FAR_PLANT_SCALE times its
+## size so the thinner lot still covers the ground (TiledMultiMesh's far tiles).
+const FAR_PLANT_EVERY: int = 3
+const FAR_PLANT_SCALE: float = 1.6
 ## How far inside the edge of the dirt the chain-link stands, in real metres.
 const FENCE_INSET: float = 0.5
 ## A backyard tree's canopy balls: how far from the top of the trunk each sits at most
@@ -173,6 +177,8 @@ var _finishes: Array[String] = []
 var _materials: Dictionary = {}
 ## Plant kind -> {"mesh": ArrayMesh, "transforms": Array[Transform3D], "colors": Array[Color]}.
 var _plantings: Dictionary = {}
+## The far plants' material (TiledMultiMesh's far tiles), a copy of the near plants'.
+var _far_plant_material: Material
 ## Every plant drawn: [MultiMesh, transforms] per kind, so a dig can clear the ones it leaves
 ## hanging (_on_brush_applied).
 var _drawn_plants: Array = []
@@ -819,6 +825,9 @@ func _commit_plantings() -> void:
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 0.9
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# The far detail's own copy (its own toon material, so LotStreamer can draw it only past
+	# the full-detail ring).
+	_far_plant_material = material.duplicate()
 	for kind: int in _plantings:
 		var planting: Dictionary = _plantings[kind]
 		var tiled: TiledMultiMesh = TiledMultiMesh.build(
@@ -827,7 +836,10 @@ func _commit_plantings() -> void:
 			planting["mesh"],
 			planting["transforms"],
 			planting["colors"],
-			material
+			material,
+			FAR_PLANT_EVERY,
+			FAR_PLANT_SCALE,
+			_far_plant_material
 		)
 		_drawn_plants.append(
 			[tiled, planting["transforms"], StringName(String(Plant.keys()[kind]).to_lower())]
@@ -1234,13 +1246,20 @@ func _build_lawn() -> void:
 	# The lawn joins the garden's planting node (one more kind, tiled).
 	var plants: Node3D = get_node("Plants")
 	var planting: Dictionary = _plantings[Plant.GRASS]
+	if _far_plant_material == null and plants.get_child_count() > 0:
+		_far_plant_material = (
+			(plants.get_child(0) as GeometryInstance3D).material_override.duplicate()
+		)
 	var tiled: TiledMultiMesh = TiledMultiMesh.build(
 		plants,
 		"Lawn",
 		planting["mesh"],
 		planting["transforms"],
 		planting["colors"],
-		plants.get_child(0).material_override if plants.get_child_count() > 0 else null
+		plants.get_child(0).material_override if plants.get_child_count() > 0 else null,
+		FAR_PLANT_EVERY,
+		FAR_PLANT_SCALE,
+		_far_plant_material
 	)
 	_drawn_plants.append([tiled, planting["transforms"], &"grass"])
 	if not _terrain.brush_applied.is_connected(_on_brush_applied):

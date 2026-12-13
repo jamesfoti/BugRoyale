@@ -2698,6 +2698,8 @@ void ChunkedTerrainWorld::_bind_methods() {
 	CTW_BIND(merge_chunks, BOOL, PROPERTY_HINT_NONE, "")
 	CTW_BIND(lod_enabled, BOOL, PROPERTY_HINT_NONE, "")
 	ClassDB::bind_method(D_METHOD("get_lod_material"), &ChunkedTerrainWorld::get_lod_material);
+	ClassDB::bind_method(D_METHOD("get_lod_water_material"), &ChunkedTerrainWorld::get_lod_water_material);
+	ClassDB::bind_method(D_METHOD("get_lod_water_count"), &ChunkedTerrainWorld::get_lod_water_count);
 	ClassDB::bind_method(D_METHOD("is_lod_ready"), &ChunkedTerrainWorld::is_lod_ready);
 	ClassDB::bind_method(D_METHOD("get_lod_progress"), &ChunkedTerrainWorld::get_lod_progress);
 	ClassDB::bind_method(D_METHOD("get_lod_piece_count"), &ChunkedTerrainWorld::get_lod_piece_count);

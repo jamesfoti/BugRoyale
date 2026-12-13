@@ -33,3 +33,30 @@ func test_instances_go_to_their_tiles_and_keep_their_numbers() -> void:
 		counts.append((child as MultiMeshInstance3D).multimesh.instance_count)
 	counts.sort()
 	assert_eq(counts, [1, 1, 2], "each tile holds its own")
+
+
+func test_a_far_share_draws_every_nth_again_in_far_tiles_of_its_own() -> void:
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	var transforms: Array = []
+	for index: int in 10:
+		transforms.append(Transform3D(Basis(), Vector3(index * 40.0, 0.0, 0.0)))
+	var near := StandardMaterial3D.new()
+	var far := StandardMaterial3D.new()
+	var tiled: TiledMultiMesh = TiledMultiMesh.build(
+		parent, "Lawn", BoxMesh.new(), transforms, [], near, 3, 1.6, far
+	)
+	assert_eq(tiled.get_far_tile_count(), 2, "0..360 m in far tiles of 256 m")
+	for index: int in transforms.size():
+		assert_eq(tiled.has_far_copy(index), index % 3 == 0, "instance %d" % index)
+	var far_nodes: Array = parent.get_children().filter(
+		func(child: Node) -> bool: return child.is_in_group(TiledMultiMesh.FAR_GROUP)
+	)
+	assert_eq(far_nodes.size(), 2, "the far tiles are in their group")
+	for child: Node in far_nodes:
+		var shown: MultiMeshInstance3D = child
+		assert_eq(shown.material_override, far, "in the far material")
+		assert_eq(shown.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "no shadow")
+	# Clearing an instance with a far copy reaches the copy (no error on either side).
+	tiled.set_instance_transform(3, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+	tiled.set_instance_transform(4, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))

@@ -18,6 +18,9 @@ uniform bool tint_from_vertex = false;
 
 // Set by the GraphicsSettings autoload; Low uses a 3×3 cell search and fewer noise octaves.
 global uniform bool graphics_low_quality;
+// The far water (ChunkedTerrainWorld's lakes and rivers past the full-detail ring) draws only
+// past it (LotStreamer sets draw_from on its own copy).
+#include "res://shaders/view_cut.gdshaderinc"
 
 int search_radius() {
 	return graphics_low_quality ? 1 : 2;
@@ -189,6 +192,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (past_view(v_world_pos, CAMERA_POSITION_WORLD)) {
+		discard;
+	}
 	vec3 base = tint_from_vertex ? COLOR.rgb : base_color;
 	ALBEDO = sample_water_color(v_pattern_uv, base);
 	ALPHA = tint_from_vertex ? COLOR.a : surface_alpha;
