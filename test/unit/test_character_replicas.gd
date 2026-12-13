@@ -1,7 +1,8 @@
 extends GutTest
 ## Every character a player can see is copied from the host's snapshot: a bug, the queen, an
-## egg, the mouse and a hornet each come out as a copy of the right kind that shows what the
-## host's shows (where it is, its pose, its health, egg or queen), keeps up as they change, and
+## egg, a hornet and every giant (mouse, rat, frog, mole, robin, cat) each come out as a copy of
+## the right kind that shows what the host's shows (where it is, its pose, its health, egg or
+## queen, a giant's attacks), keeps up as they change, and
 ## goes when the host's does. A machine's own bug is never copied, a copy never shows up in a
 ## snapshot itself, and a mirror's copies are out of the game (no collision, no groups).
 
@@ -13,6 +14,8 @@ var _queen: QueenAnt
 var _egg: AntEgg
 var _mouse: Mouse
 var _bird: Bird
+## The other giants, each of its own kind.
+var _giants: Array[Giant] = []
 var _mirror: CharacterReplicas
 
 
@@ -36,13 +39,22 @@ func before_each() -> void:
 	_bird = BIRD_SCENE.instantiate() as Bird
 	add_child_autofree(_bird)
 	_bird.set_motion(Vector3(0.0, 12.0, 0.0), Vector3(3.0, 0.0, 1.0))
+	_giants = [
+		Rat.spawn_rat(self, Vector3(-60.0, 0.0, 8.0), null, null),
+		Frog.spawn(self, Vector3(40.0, 0.0, -30.0), null, null),
+		Mole.spawn(self, Vector3(0.0, -20.0, 50.0), Vector3(0.0, -20.0, 0.0), null, null),
+		Robin.spawn(self, Vector3(0.0, 140.0, 300.0), Vector3(80.0, 0.0, 0.0), null, null),
+		Cat.spawn(self, Vector3(-100.0, 0.0, -100.0), null, null),
+	]
+	for giant: Giant in _giants:
+		autofree(giant)
 	_mirror = _new_mirror(true)
 
 
 func test_every_kind_of_character_is_copied_as_the_host_shows_it() -> void:
 	var characters: Dictionary = CharacterReplicas.snapshot(get_tree())
 	_mirror.apply(characters)
-	assert_eq(_mirror.copy_count(), 5, "a bug, the queen, an egg, the mouse and a hornet")
+	assert_eq(_mirror.copy_count(), 10, "a bug, the queen, an egg, a hornet and six giants")
 	assert_eq(
 		_mirror.differences(characters), PackedStringArray(), "each shows what the host's does"
 	)
@@ -52,6 +64,10 @@ func test_every_kind_of_character_is_copied_as_the_host_shows_it() -> void:
 	assert_true(_copy(_egg) is AntEgg)
 	assert_true(_copy(_mouse) is Mouse)
 	assert_true(_copy(_bird) is HornetReplica)
+	for giant: Giant in _giants:
+		var copy: Node3D = _copy(giant)
+		assert_eq(copy.get_script(), giant.get_script(), "a %s as a %s" % [giant.name, giant.name])
+		assert_true((copy as Giant).replica)
 	assert_true((_copy(_bug) as FighterBody).replica, "a copy, not a bug of its own")
 
 
@@ -65,6 +81,9 @@ func test_copies_keep_up_with_the_host() -> void:
 	_mouse.health.apply_damage(100.0)
 	_mouse.global_position = Vector3(-30.0, 0.0, 2.0)
 	_bird.set_motion(Vector3(5.0, 11.0, 2.0), Vector3(-2.0, 0.0, 3.0))
+	await wait_physics_frames(20)
+	(_giants[3] as Robin)._strike_miss(Vector3(80.0, 0.0, -9.0))
+	_giants[4].health.apply_damage(Cat.MAX_HEALTH * 2.0, null)
 	var characters: Dictionary = CharacterReplicas.snapshot(get_tree())
 	_mirror.apply(characters)
 	assert_eq(_mirror.differences(characters), PackedStringArray())
@@ -73,6 +92,9 @@ func test_copies_keep_up_with_the_host() -> void:
 	assert_true((queen_copy.get_node("Body") as Node3D).visible, "the queen shows, not the egg")
 	assert_eq((_copy(_egg) as AntEgg).health.health, AntEgg.MAX_HEALTH - 10.0)
 	assert_eq((_copy(_bug) as FighterBody)._anim_state, "walk", "walking as the host's walks")
+	assert_eq((_copy(_giants[3]) as Giant)._strikes, 1, "the robin's peck shows")
+	assert_false((_copy(_giants[4]) as Giant).is_alive(), "the dead cat lies dead")
+	assert_eq((_copy(_giants[4]) as Cat).task, Cat.Task.DEAD)
 
 
 func test_a_killed_mouse_lies_dead_on_every_machine() -> void:
@@ -90,7 +112,7 @@ func test_a_character_gone_on_the_host_goes_here() -> void:
 	_egg.free()
 	_mirror.apply(CharacterReplicas.snapshot(get_tree()))
 	assert_null(_mirror.copy_of(egg_id), "the egg's copy goes with it")
-	assert_eq(_mirror.copy_count(), 4)
+	assert_eq(_mirror.copy_count(), 9)
 
 
 func test_this_machines_own_bug_is_not_copied() -> void:
@@ -98,7 +120,7 @@ func test_this_machines_own_bug_is_not_copied() -> void:
 	var characters: Dictionary = CharacterReplicas.snapshot(get_tree())
 	_mirror.apply(characters)
 	assert_null(_mirror.copy_of(CharacterReplicas.id_of(_bug)), "its player moves it here")
-	assert_eq(_mirror.copy_count(), 4)
+	assert_eq(_mirror.copy_count(), 9)
 	assert_eq(_mirror.differences(characters), PackedStringArray())
 
 

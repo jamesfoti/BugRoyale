@@ -1,13 +1,12 @@
 class_name MouseModel
-extends Node3D
+extends GiantModel
 ## A mouse's look, built from rounded shapes until it has a modelled one: a grey-brown body and
 ## rump, a pointed head with a pink nose, black eyes, round ears, whiskers, four legs and a
 ## long tail of tapering pieces. Facing -Z, feet at the origin, world metres (seven from nose
 ## to rump). pose() moves it each frame: legs swinging with its pace, tail swaying, the head
-## dipping while it eats, curled low and breathing asleep, on its side dead. snap() lunges the
-## head for a bite. Also its nest (build_nest): a heap of shredded grass and paper.
-
-enum Pose { AWAKE, SLEEP, EAT, DEAD }
+## dipping while it eats, curled low and breathing asleep, on its side dead. strike() lunges
+## the head for a bite. A rat is the same shapes in darker fur (the colours it is built with).
+## Also its nest (build_nest): a heap of shredded grass and paper.
 
 const FUR_COLOR := Color(0.55, 0.48, 0.41)
 const BELLY_COLOR := Color(0.66, 0.6, 0.53)
@@ -46,9 +45,9 @@ var _belly: StandardMaterial3D
 var _skin: StandardMaterial3D
 
 
-func _init() -> void:
-	_fur = _material(FUR_COLOR, 1.0)
-	_belly = _material(BELLY_COLOR, 1.0)
+func _init(fur_color: Color = FUR_COLOR, belly_color: Color = BELLY_COLOR) -> void:
+	_fur = _material(fur_color, 1.0)
+	_belly = _material(belly_color, 1.0)
 	_skin = _material(SKIN_COLOR, 0.8)
 	_body = Node3D.new()
 	_body.name = "Body"
@@ -146,7 +145,7 @@ func _build_tail() -> void:
 
 
 ## Moves it for a frame: walking at speed (metres a second) in a pose.
-func pose(delta: float, speed: float, how: Pose) -> void:
+func pose(delta: float, speed: float, how: GiantModel.Pose) -> void:
 	_time += delta
 	_snap = maxf(_snap - SNAP_RECOVER_PER_SECOND * delta, 0.0)
 	var low: float = 0.0
@@ -184,7 +183,7 @@ func pose(delta: float, speed: float, how: Pose) -> void:
 
 
 ## The head lunges for a bite.
-func snap() -> void:
+func strike(_at: Vector3 = Vector3.INF) -> void:
 	_snap = 1.0
 
 
@@ -223,28 +222,3 @@ static func build_nest(parent: Node, at: Vector3, seed_value: int) -> Node3D:
 		piece.scale = Vector3(1.0, 1.0, roll.randf_range(0.35, 0.6))
 		nest.add_child(piece)
 	return nest
-
-
-func _part(
-	parent: Node3D, part_name: String, size: Vector3, at: Vector3, material: Material
-) -> MeshInstance3D:
-	var part := MeshInstance3D.new()
-	part.name = part_name
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	sphere.radial_segments = 16
-	sphere.rings = 8
-	sphere.material = material
-	part.mesh = sphere
-	part.scale = size
-	part.position = at
-	parent.add_child(part)
-	return part
-
-
-static func _material(color: Color, roughness: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	return material

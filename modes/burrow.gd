@@ -30,7 +30,9 @@ extends GameMode
 ## mouse (Mouse) lives in a nest at the foot of the house: asleep there by day, out at night for
 ## the food lying about and then the colony's store at the entrance, which it nibbles until it
 ## has had its fill. Hurt enough it runs home; cornered at the nest it fights; killed, it is a
-## feast of food where it fell, and another moves in a few nights later. The burrow
+## feast of food where it fell, and another moves in a few nights later. The other giants
+## (BurrowGiants): a rat in the crawlspace and a frog on the yard's water live here; a robin and
+## the house cat visit by day, a mole digs in toward the queen by night. The burrow
 ## is saved to disk with the ground it stands in (WorldSave) and is there, as left, next time. If
 ## the queen dies the colony is over.
 
@@ -149,6 +151,13 @@ const EGG_FOOTING: float = 0.5
 @export var mouse_return_nights: int = 2
 ## How far its nest sits inside the yard from the house's wall.
 @export var mouse_nest_inset: float = 10.0
+@export_group("Giants")
+## Which of the other giants (BurrowGiants) live here and visit.
+@export var rat_enabled: bool = true
+@export var frog_enabled: bool = true
+@export var mole_enabled: bool = true
+@export var robin_enabled: bool = true
+@export var cat_enabled: bool = true
 @export_group("Eggs")
 ## Eggs lie this far from the queen on the chamber floor. (How many hornet hits one takes is
 ## AntEgg.MAX_HEALTH.)
@@ -200,6 +209,9 @@ var carried: Dictionary = {}
 var mouse_nest: Vector3 = Vector3.INF
 var mouse_health: float = Mouse.MAX_HEALTH
 var mouse_away: int = 0
+## The other giants (BurrowGiants), and their state while they are not running.
+var giants: BurrowGiants
+var giants_state: Dictionary = {}
 
 var queen: QueenAnt
 
@@ -297,6 +309,7 @@ func _start_match() -> void:
 			_place_egg()
 	_scatter_food()
 	_settle_mouse()
+	_settle_giants()
 	farm = BurrowFarm.new()
 	farm.name = "BurrowFarm"
 	farm.team = TEAM
@@ -376,6 +389,7 @@ func _update_match(delta: float) -> void:
 		fighter.respawn_at(_respawn_point())
 	_tend_queen(delta)
 	_tend_mouse()
+	giants.tick(delta)
 	if founded:
 		_forage_tick(delta)
 		_tend_brood()
@@ -1038,6 +1052,26 @@ func _mouse_dawn() -> void:
 		_mouse = null
 
 
+func _settle_giants() -> void:
+	_make_giants()
+	giants.rat_enabled = rat_enabled
+	giants.frog_enabled = frog_enabled
+	giants.mole_enabled = mole_enabled
+	giants.robin_enabled = robin_enabled
+	giants.cat_enabled = cat_enabled
+	giants.begin(self, giants_state)
+
+
+func _make_giants() -> void:
+	if giants != null:
+		return
+	giants = BurrowGiants.new()
+	giants.name = "BurrowGiants"
+	giants.mode = self
+	giants.map = map
+	add_child(giants)
+
+
 # --- Night and day -----------------------------------------------------------------------------
 
 
@@ -1061,6 +1095,7 @@ func _on_dusk() -> void:
 	else:
 		announce("Night %d falls. They're coming." % (nights + 1), 4.0)
 	_mouse_dusk()
+	giants.dusk()
 
 
 func _on_rain_began(storm: bool) -> void:
@@ -1088,6 +1123,7 @@ func _on_dawn() -> void:
 	_scatter_food()
 	_send_day_spiders()
 	_mouse_dawn()
+	giants.dawn()
 	if founded:
 		_hatch()
 		_dawn_on_the_egg()
@@ -1405,6 +1441,11 @@ func _present() -> void:
 		weather.elapsed = nights * DayCycle.CYCLE_SECONDS + time
 	hud.set_stock(stock.counts)
 	_show_mouse_nest()
+	if map != null:
+		_make_giants()
+		if not Authority.is_host():
+			giants.import_state(giants_state)
+		giants.present()
 	if map == null or home == Vector3.INF:
 		return
 	if _home_beacon == null:
@@ -1435,6 +1476,7 @@ func _snapshot_state() -> Dictionary:
 		"workers_alive": workers_alive,
 		"carried": carried.duplicate(),
 		"mouse": {"nest": mouse_nest, "health": mouse_health, "away": mouse_away},
+		"giants": giants.export_state() if giants != null else giants_state,
 		"farm": farm.export_state() if farm != null else farm_state,
 		"weather": weather.export_state() if weather != null else weather_state,
 		"fire": _fire_state(),
@@ -1477,6 +1519,7 @@ func _apply_state(state: Dictionary) -> void:
 	mouse_nest = mouse_state.get("nest", mouse_nest)
 	mouse_health = float(mouse_state.get("health", mouse_health))
 	mouse_away = int(mouse_state.get("away", mouse_away))
+	giants_state = state.get("giants", giants_state)
 	farm_state = state.get("farm", farm_state)
 	weather_state = state.get("weather", weather_state)
 	if weather != null and state.has("weather"):

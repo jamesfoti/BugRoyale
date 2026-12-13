@@ -19,7 +19,8 @@ extends Node
 ## player's worlds (off here by default: a smoke run must not touch them), replicas=0 to leave
 ## out the check that a client would see every character as the host has it (a mirror of
 ## copies built from the host's snapshot every REPLICA_FRAMES frames, compared at the end:
-## "replicas=ok(n)"). The result line starts
+## "replicas=ok(n)"), giants=0 to keep Burrow's giants (BurrowGiants: rat, frog, robin, cat,
+## mole) off the map. The result line starts
 ## with "SMOKE RESULT" so a script can grep for it, and carries the average and worst physics
 ## and process frame times in milliseconds after a warm-up; "SMOKE FAIL" means the match never
 ## started.
@@ -64,6 +65,7 @@ func _ready() -> void:
 	runner.drive_local = str(options.get("drive", "0")) == "1"
 	runner.brains_off = str(options.get("brains", "1")) == "0"
 	runner.check_replicas = str(options.get("replicas", "1")) == "1"
+	BurrowGiants.allowed = str(options.get("giants", "1")) == "1"
 	get_tree().root.add_child.call_deferred(runner)
 	print("[SmokeTest] %s on %s for %d frames." % [mode_id, map_id, runner.frames_to_run])
 	get_tree().change_scene_to_file.call_deferred("res://scenes/loading_screen.tscn")

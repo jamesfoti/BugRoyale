@@ -159,6 +159,16 @@ func _build(kind: StringName, spawn: Dictionary) -> Node3D:
 			return FighterBody.make_replica(spawn, _spawner())
 		Mouse.REPLICA_KIND:
 			return Mouse.make_replica(spawn)
+		Rat.RAT_KIND:
+			return Rat.make_rat_replica(spawn)
+		Frog.REPLICA_KIND:
+			return Frog.make_replica(spawn)
+		Mole.REPLICA_KIND:
+			return Mole.make_replica(spawn)
+		Robin.REPLICA_KIND:
+			return Robin.make_replica(spawn)
+		Cat.REPLICA_KIND:
+			return Cat.make_replica(spawn)
 		QueenAnt.REPLICA_KIND:
 			return QueenAnt.make_replica(spawn)
 		AntEgg.REPLICA_KIND:
