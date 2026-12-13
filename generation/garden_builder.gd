@@ -1,9 +1,12 @@
 class_name GardenBuilder
 extends Node3D
-## Builds a backyard vegetable garden over an OpenTerrain lawn: galvanised raised beds with
-## rounded ends, filled with soil and planted with lettuce, bush beans, peppers and
-## marigolds; wire arch panels and obelisks in the beds; grass tufts across the
-## lawn; and a house, a chain-link fence and trees beyond the edge for scenery.
+## Builds a backyard vegetable garden over an OpenTerrain lawn: raised beds (galvanised with
+## rounded ends, or square timber, brick or stone ones, as the seed rolls the garden's style, at
+## the heights they are sold in), filled with soil and planted with lettuce, bush beans, peppers
+## and marigolds; wire arch panels and obelisks in the beds; what else a backyard has
+## (GardenFeatures: a shed, compost bins, a patio, a rain barrel, borders, a path, a birdbath, a
+## bench, pots), each game its own; grass tufts across the lawn; and a house, a chain-link fence
+## and trees beyond the edge for scenery.
 ##
 ## Every size here is a real-world metre, built at structure_scale times that while the bugs
 ## stay their own size (like the crawlspace). At the default 80 a 17-inch bed is a 34 m
@@ -14,6 +17,8 @@ extends Node3D
 
 enum Plant { LETTUCE, RED_LETTUCE, BEAN, PEPPER, MARIGOLD, GRASS }
 enum Trellis { NONE, ARCHES, OBELISK }
+## What a bed's wall is made of.
+enum BedWall { METAL, TIMBER, BRICK, STONE }
 
 ## Bed wall finishes, after the Birdies Garden Products range (Colorbond names in brackets):
 ## Zincalume (Aluzinc), Merino (Paperbark / Light Clay), Mist Green (Pale Eucalypt),
@@ -24,6 +29,48 @@ const BED_FINISHES: Dictionary = {
 	"Mist Green": Color(0.49, 0.6, 0.53),
 	"Slate Grey": Color(0.31, 0.33, 0.31),
 	"Monolith": Color(0.2, 0.24, 0.26),
+}
+## The garden's style, rolled once: which walls its beds have (a mix draws each bed's).
+const BED_STYLES: Array[Array] = [
+	[BedWall.METAL],
+	[BedWall.METAL],
+	[BedWall.TIMBER],
+	[BedWall.BRICK],
+	[BedWall.STONE],
+	[BedWall.METAL, BedWall.TIMBER, BedWall.BRICK, BedWall.STONE],
+]
+## Each wall: how thick (real metres), the heights its beds come in, what it digs as and its
+## colours (a galvanised bed takes its finish from BED_FINISHES instead). A round bed is always
+## galvanised.
+const BED_WALLS: Dictionary = {
+	BedWall.METAL:
+	{
+		"thickness": 0.0375,
+		"heights": [0.43, 0.43, 0.73],
+		"material": TerrainMaterials.Kind.SHEET_METAL,
+		"colors": [],
+	},
+	BedWall.TIMBER:
+	{
+		"thickness": 0.05,
+		"heights": [0.28, 0.43, 0.6],
+		"material": TerrainMaterials.Kind.WOOD,
+		"colors": [Color(0.6, 0.42, 0.28), Color(0.5, 0.36, 0.25), Color(0.62, 0.55, 0.45)],
+	},
+	BedWall.BRICK:
+	{
+		"thickness": 0.11,
+		"heights": [0.43, 0.6, 0.75],
+		"material": TerrainMaterials.Kind.BRICK,
+		"colors": [Color(0.6, 0.3, 0.22), Color(0.66, 0.42, 0.3)],
+	},
+	BedWall.STONE:
+	{
+		"thickness": 0.11,
+		"heights": [0.35, 0.5],
+		"material": TerrainMaterials.Kind.STONE,
+		"colors": [Color(0.66, 0.63, 0.56), Color(0.55, 0.53, 0.5)],
+	},
 }
 const SOIL_COLOR := Color(0.22, 0.16, 0.11)
 const WIRE_COLOR := Color(0.09, 0.09, 0.09)
@@ -192,6 +239,9 @@ var _built: bool = false
 ## everything here grows from: laid out once, before the terrain builds, so the soil under each
 ## bed is in its first build.
 var _beds: Array[Dictionary] = []
+## This game's other features (GardenFeatures), laid out with the beds, and their footprints.
+var _features: Array[Dictionary] = []
+var _feature_rects: Array[Rect2] = []
 var _seed_value: int = 0
 var _laid_out: bool = false
 ## The highest fence post's head (world y), once _fence_solids has run.
@@ -241,7 +291,19 @@ func _fill_beds() -> void:
 		_seed_value += randi() % 1000000
 	var layout_rng := RandomNumberGenerator.new()
 	layout_rng.seed = _seed_value
-	_beds = lay_out_beds(layout_rng, _bed_yard(), _bed_fits, _bed_count_scale())
+	var feature_rng := RandomNumberGenerator.new()
+	feature_rng.seed = _seed_value + 11
+	var house: Rect2 = _house_local()
+	_features = GardenFeatures.lay_out(
+		feature_rng, _bed_yard(), house, _steps_local(), _feature_fits
+	)
+	_beds = lay_out_beds(layout_rng, _bed_yard(), _bed_open, _bed_count_scale())
+	var taken: Array[Rect2] = GardenFeatures.footprints(_features)
+	for bed: Dictionary in _beds:
+		taken.append(bed_rect(bed))
+	_features.append_array(
+		GardenFeatures.lay_out_after(feature_rng, _bed_yard(), house, _feature_fits, taken)
+	)
 	_laid_out = true
 	# The finishes, dealt now for the walls (build deals the same deck again, from the same seed).
 	_rng.seed = _seed_value + 1
@@ -253,7 +315,12 @@ func _fill_beds() -> void:
 	for index: int in _beds.size():
 		var footprint: Dictionary = _bed_footprint(_beds[index])
 		var base: Vector3 = footprint["center"]
-		var soil_top: float = (bed_height - SOIL_DROP) * _s
+		var height: float = float(footprint["height"])
+		var soil_top: float = (height - SOIL_DROP) * _s
+		if bool(footprint["square"]):
+			solids.append_array(_square_bed_solids(_beds[index], footprint, lap))
+			footings.append(_bed_footing(terrain, footprint))
+			continue
 		# The wall: a hollow stadium of sheet metal in the bed's finish, from a little under its
 		# base (so it meets the dirt everywhere) up to the rim. It goes first: the first solid at
 		# a point gives the tint and the material, and the soil reaches into it.
@@ -266,7 +333,7 @@ func _fill_beds() -> void:
 					"center": base + Vector3.DOWN * 0.5,
 					"half_length": float(footprint["length"]) * 0.5,
 					"radius": float(footprint["width"]) * 0.5,
-					"height": bed_height * _s + 0.5,
+					"height": height * _s + 0.5,
 					"along_z": footprint["along_z"],
 					"shell": rim,
 					"material": TerrainMaterials.Kind.SHEET_METAL,
@@ -293,25 +360,136 @@ func _fill_beds() -> void:
 		)
 		# The footing reaches the lowest lawn under the bed, into the soil above it. It goes in
 		# after the soil: the first solid at a point gives the tint, and the overlap is soil.
-		var along_z: bool = bool(footprint["along_z"])
-		var half_length: float = float(footprint["length"]) * 0.5
-		var half_width: float = float(footprint["width"]) * 0.5
-		footings.append(
-			terrain.footing(
-				base,
-				half_width if along_z else half_length,
-				half_length if along_z else half_width,
-				base.y + 0.4
-			)
-		)
+		footings.append(_bed_footing(terrain, footprint))
 	solids.append_array(footings)
+	var top: float = _fence_top
+	for feature: Dictionary in _features:
+		for piece: Dictionary in GardenFeatures.solids(feature, _center, _s, _dirt_height_at, lap):
+			solids.append(piece)
+			top = maxf(top, _solid_top(piece))
 	solids.append_array(_fence_solids())
-	# The posts stand taller than the room a map keeps over its surface.
+	top = maxf(top, _fence_top)
+	# The posts (and a shed's ridge) stand taller than the room a map keeps over its surface.
 	TerrainStructures.make_room_above(
-		terrain, _fence_top - terrain.get_surface_datum_y() + TerrainStructures.overlap(terrain)
+		terrain, top - terrain.get_surface_datum_y() + TerrainStructures.overlap(terrain)
 	)
 	# Added to what is there: the house's crawlspace may share the terrain.
 	terrain.solids = terrain.solids + solids
+
+
+## A square bed's wall (a frame of its material, hollow inside) and its soil.
+func _square_bed_solids(bed: Dictionary, footprint: Dictionary, lap: float) -> Array[Dictionary]:
+	var base: Vector3 = footprint["center"]
+	var height: float = float(footprint["height"]) * _s
+	var walls: Dictionary = BED_WALLS[int(bed["wall"])]
+	var thickness: float = float(walls["thickness"]) * _s
+	var size: Vector2 = _world_size(footprint)
+	var outer := Rect2(Vector2(base.x, base.z) - size * 0.5, size)
+	var inner: Rect2 = outer.grow(-thickness)
+	var bottom: float = base.y - 0.5
+	var color: Color = bed["color"] if bed.get("color") != null else SOIL_COLOR
+	var wall: Dictionary = TerrainStructures.box(
+		Vector3(outer.size.x, height + 0.5, outer.size.y),
+		Vector3(outer.get_center().x, bottom + (height + 0.5) * 0.5, outer.get_center().y),
+		walls["material"],
+		color
+	)
+	wall["holes"] = [
+		AABB(
+			Vector3(inner.position.x, bottom - 10.0, inner.position.y),
+			Vector3(inner.size.x, height + 30.0, inner.size.y)
+		)
+	]
+	var soil_top: float = base.y + (float(footprint["height"]) - SOIL_DROP) * _s
+	var soil_area: Rect2 = inner.grow(lap)
+	var soil: Dictionary = TerrainStructures.box(
+		Vector3(soil_area.size.x, soil_top - (base.y - 2.0), soil_area.size.y),
+		Vector3(
+			soil_area.get_center().x, (soil_top + base.y - 2.0) * 0.5, soil_area.get_center().y
+		),
+		TerrainMaterials.Kind.NATURAL,
+		SOIL_COLOR
+	)
+	soil.erase("material")
+	return [wall, soil]
+
+
+## The ground under a bed from bedrock up to its base.
+func _bed_footing(terrain: OpenTerrain, footprint: Dictionary) -> Dictionary:
+	var base: Vector3 = footprint["center"]
+	var along_z: bool = bool(footprint["along_z"])
+	var half_length: float = float(footprint["length"]) * 0.5
+	var half_width: float = float(footprint["width"]) * 0.5
+	return terrain.footing(
+		base,
+		half_width if along_z else half_length,
+		half_length if along_z else half_width,
+		base.y + 0.4
+	)
+
+
+## A bed's size from above in world metres (x, z).
+static func _world_size(footprint: Dictionary) -> Vector2:
+	var length: float = footprint["length"]
+	var width: float = footprint["width"]
+	return Vector2(width, length) if bool(footprint["along_z"]) else Vector2(length, width)
+
+
+## How high a solid reaches (world y).
+static func _solid_top(piece: Dictionary) -> float:
+	var center: Vector3 = piece["center"]
+	if piece.has("half_extents"):
+		return center.y + (piece["half_extents"] as Vector3).y
+	return center.y + float(piece.get("height", 0.0))
+
+
+func _dirt_height_at(point: Vector3) -> float:
+	return _dirt_height(point)
+
+
+## The house's footprint in the garden's frame (real metres from its centre); empty without one.
+func _house_local() -> Rect2:
+	if not _surrounds_house():
+		return Rect2()
+	return Rect2(
+		(house_footprint.position - Vector2(_center.x, _center.z)) / _s, house_footprint.size / _s
+	)
+
+
+## The ground kept clear before the house's doors (its steps), in the garden's frame.
+func _steps_local() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for clear: Rect2 in keep_clear:
+		out.append(Rect2((clear.position - Vector2(_center.x, _center.z)) / _s, clear.size / _s))
+	return out
+
+
+## Whether a feature (garden frame) may stand there: in the yard, off the house and its steps,
+## out of the water. A patio or a barrel may stand right by the house's wall.
+func _feature_fits(rect: Rect2) -> bool:
+	if not _bed_yard().encloses(rect):
+		return false
+	var house: Rect2 = _house_local()
+	if house.has_area() and rect.intersects(house):
+		return false
+	for step: Rect2 in _steps_local():
+		if rect.intersects(step.grow(0.2)):
+			return false
+	return _bed_stays_dry(rect)
+
+
+## Whether a bed may stand there: as _bed_fits, and clear of the features.
+func _bed_open(rect: Rect2) -> bool:
+	return _bed_fits(rect) and not GardenFeatures.crowds(_features, rect, BED_GAP)
+
+
+## Whether a point (world x/z) stands on a feature (grown by `grow` world metres).
+func _on_feature(spot: Vector3, grow: float) -> bool:
+	var local := Vector2((spot.x - _center.x) / _s, (spot.z - _center.z) / _s)
+	for rect: Rect2 in _feature_rects:
+		if rect.grow(grow / _s).has_point(local):
+			return true
+	return false
 
 
 ## The yard's centre (on the terrain's surface datum) and half its size: the region, or the
@@ -348,6 +526,7 @@ static func lay_out_beds(
 ) -> Array[Dictionary]:
 	var beds: Array[Dictionary] = []
 	var rects: Array[Rect2] = []
+	var style: Array = BED_STYLES[rng.randi_range(0, BED_STYLES.size() - 1)]
 	var target: int = roundi(rng.randi_range(BED_COUNT_MIN, BED_COUNT_MAX) * count_scale)
 	var staples: Array[int] = []
 	for crop: int in BED_STAPLES:
@@ -360,7 +539,7 @@ static func lay_out_beds(
 			if beds.size() < staples.size()
 			else rng.randi_range(0, BED_CROPS.size() - 1)
 		)
-		var bed: Dictionary = _random_bed(rng, crop, rects, yard)
+		var bed: Dictionary = _random_bed(rng, crop, rects, yard, style)
 		var rect: Rect2 = bed_rect(bed)
 		if not yard.encloses(rect):
 			continue
@@ -407,7 +586,7 @@ static func keeps_bed_spacing(rects: Array[Rect2]) -> bool:
 ## A bed of a crop: a random size and way round, beside a bed already down or anywhere in the
 ## yard, and the trellis that suits it.
 static func _random_bed(
-	rng: RandomNumberGenerator, crop: int, rects: Array[Rect2], yard: Rect2
+	rng: RandomNumberGenerator, crop: int, rects: Array[Rect2], yard: Rect2, style: Array = []
 ) -> Dictionary:
 	var round_bed: bool = rng.randf() < ROUND_BED_CHANCE
 	var width: float = 0.0
@@ -432,6 +611,12 @@ static func _random_bed(
 		center = _beside(rng, rects[rng.randi_range(0, rects.size() - 1)], size)
 	center = (center / BED_SNAP).round() * BED_SNAP
 	var recipe: Dictionary = BED_CROPS[crop]
+	var wall: int = BedWall.METAL
+	if not round_bed and not style.is_empty():
+		wall = int(style[rng.randi_range(0, style.size() - 1)])
+	var walls: Dictionary = BED_WALLS[wall]
+	var heights: Array = walls["heights"]
+	var colors: Array = walls["colors"]
 	var trellis: int = Trellis.NONE
 	if round_bed and rng.randf() < OBELISK_CHANCE:
 		trellis = Trellis.OBELISK
@@ -445,6 +630,9 @@ static func _random_bed(
 		"trellis": trellis,
 		"plants": recipe["plants"],
 		"spacing": recipe["spacing"],
+		"wall": wall,
+		"height": float(heights[rng.randi_range(0, heights.size() - 1)]),
+		"color": colors[rng.randi_range(0, colors.size() - 1)] if not colors.is_empty() else null,
 	}
 
 
@@ -552,8 +740,25 @@ func _bed_footprint(bed: Dictionary) -> Dictionary:
 	for point: Vector2 in outline["points"]:
 		var world: Vector3 = center + _bed_local_to_world(Vector3(point.x, 0.0, point.y), along_z)
 		base_y = minf(base_y, _dirt_height(world))
+	var square: bool = int(bed.get("wall", BedWall.METAL)) != BedWall.METAL
+	if square:
+		var size := Vector2(width, length) if along_z else Vector2(length, width)
+		for corner: Vector2 in [
+			Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(-0.5, 0.5), Vector2(0.5, 0.5)
+		]:
+			base_y = minf(
+				base_y, _dirt_height(center + Vector3(corner.x * size.x, 0.0, corner.y * size.y))
+			)
 	center.y = minf(base_y, _dirt_height(center)) - 0.4
-	return {"center": center, "length": length, "width": width, "along_z": along_z}
+	return {
+		"center": center,
+		"length": length,
+		"width": width,
+		"along_z": along_z,
+		"square": square,
+		"height": float(bed.get("height", bed_height)),
+		"wall": int(bed.get("wall", BedWall.METAL)),
+	}
 
 
 ## How many beds have ground well under their base, below the soil: every one, with the
@@ -629,6 +834,22 @@ func build() -> void:
 	add_child(beds)
 	for index: int in _beds.size():
 		_build_bed(beds, _beds[index], index + 1)
+	_feature_rects = GardenFeatures.footprints(_features)
+	var feature_rng := RandomNumberGenerator.new()
+	feature_rng.seed = _seed_value + 12
+	for feature: Dictionary in _features:
+		for plant: Dictionary in GardenFeatures.plants(
+			feature, _center, _s, _dirt_height_at, feature_rng
+		):
+			var size: float = _s * float(plant["size"])
+			var basis: Basis = (
+				Basis(Vector3.UP, feature_rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * size)
+			)
+			_queue_plant(
+				plant["kind"] as Plant,
+				Transform3D(basis, plant["at"]),
+				Color.WHITE * feature_rng.randf_range(0.88, 1.0)
+			)
 	_commit_plantings()
 	_build_lawn()
 	_file_fuel()
@@ -639,8 +860,8 @@ func build() -> void:
 	_build_trees()
 	_built = true
 	var summary: String = (
-		"[Garden] Built %.0fx%.0f m backyard at 1:%.0f: %d raised beds %.0f m tall (%s), "
-		+ "%d/%d on solid ground, %d grass tufts"
+		"[Garden] Built %.0fx%.0f m backyard at 1:%.0f: %d raised beds (%s), "
+		+ "%d/%d on solid ground, %d grass tufts; %s"
 	)
 	print(
 		(
@@ -650,14 +871,43 @@ func build() -> void:
 				extents.z,
 				_s,
 				_beds.size(),
-				bed_height * _s,
-				", ".join(_finishes.slice(0, _beds.size())),
+				_bed_summary(),
 				_beds_on_solid_ground(),
 				_beds.size(),
-				_tuft_count()
+				_tuft_count(),
+				_feature_summary()
 			]
 		)
 	)
+
+
+func _bed_summary() -> String:
+	var counts: Dictionary = {}
+	for bed: Dictionary in _beds:
+		var label: String = (
+			"%s %.2f m" % [str(BedWall.keys()[int(bed["wall"])]).to_lower(), float(bed["height"])]
+		)
+		counts[label] = int(counts.get(label, 0)) + 1
+	var parts: PackedStringArray = []
+	for label: String in counts:
+		parts.append("%d %s" % [counts[label], label])
+	return ", ".join(parts)
+
+
+func _feature_summary() -> String:
+	var parts: PackedStringArray = []
+	for feature: Dictionary in _features:
+		var label: String = GardenFeatures.kind_name(int(feature["kind"]))
+		if int(feature["kind"]) == GardenFeatures.Kind.PATH:
+			label = (
+				"%s path (%d)"
+				% [
+					str(GardenFeatures.Paving.keys()[int(feature["paving"])]).to_lower(),
+					(feature["pieces"] as Array).size()
+				]
+			)
+		parts.append(label)
+	return ", ".join(parts) if not parts.is_empty() else "nothing else"
 
 
 # --- Raised beds ------------------------------------------------------------------------------
@@ -700,7 +950,7 @@ func _build_bed(parent: Node3D, bed: Dictionary, number: int) -> void:
 	if along_z:
 		root.rotation.y = PI * 0.5
 	# The wall and the soil are terrain (see _fill_beds); plants and trellises stand on its line.
-	var soil_top: float = (bed_height - SOIL_DROP) * _s
+	var soil_top: float = (float(footprint["height"]) - SOIL_DROP) * _s
 	_plant_bed(bed, root, length, width, soil_top)
 	match int(bed["trellis"]):
 		Trellis.ARCHES:
@@ -763,7 +1013,9 @@ func _plant_bed(
 ) -> void:
 	var shares: Dictionary = bed["plants"]
 	var spacing: float = float(bed["spacing"]) * _s
-	var inset: float = (RIM_LIP + 0.08) * _s
+	var wall: int = int(bed.get("wall", BedWall.METAL))
+	var square: bool = wall != BedWall.METAL
+	var inset: float = (float(BED_WALLS[wall]["thickness"]) + 0.08) * _s
 	var r: float = (width - inset * 2.0) * 0.5
 	var c: float = maxf(length * 0.5 - width * 0.5, 0.0)
 	var columns: int = maxi(int((length - inset * 2.0) / spacing), 1)
@@ -780,7 +1032,7 @@ func _plant_bed(
 			z += _rng.randf_range(-0.3, 0.3) * spacing
 			# Inside the rounded ends too.
 			var end_x: float = maxf(absf(x) - c, 0.0)
-			if end_x * end_x + z * z > r * r:
+			if not square and end_x * end_x + z * z > r * r:
 				continue
 			var kind: Plant = _draw_plant(shares)
 			var size: float = _s * _rng.randf_range(0.85, 1.15)
@@ -1224,6 +1476,7 @@ func _build_lawn() -> void:
 		var spot := Vector3(x, 0.0, z)
 		if (
 			_in_any_bed(spot, 0.12 * _s)
+			or _on_feature(spot, 0.05 * _s)
 			or house_footprint.has_point(Vector2(x, z))
 			or _kept_clear(Vector2(x, z))
 		):
@@ -1384,6 +1637,10 @@ func _in_any_bed(spot: Vector3, grow: float) -> bool:
 			local = Vector3(local.z, 0.0, -local.x)
 		var length: float = float(footprint["length"]) + grow * 2.0
 		var width: float = float(footprint["width"]) + grow * 2.0
+		if bool(footprint.get("square", false)):
+			if absf(local.x) <= length * 0.5 and absf(local.z) <= width * 0.5:
+				return true
+			continue
 		var r: float = width * 0.5
 		var c: float = maxf(length * 0.5 - r, 0.0)
 		var end_x: float = maxf(absf(local.x) - c, 0.0)
@@ -1846,8 +2103,10 @@ func _too_near_house(spot: Vector3) -> bool:
 	return nearest.distance_to(Vector2(spot.x, spot.z)) < reach
 
 
-## Whether a tree's trunk at a spot would stand in a bed or crowd its edge.
+## Whether a tree's trunk at a spot would stand in a bed or on a feature, or crowd its edge.
 func _near_a_bed(spot: Vector3) -> bool:
+	if _on_feature(spot, TREE_BED_CLEAR * _s):
+		return true
 	for footprint: Dictionary in _footprints:
 		var center: Vector3 = footprint["center"]
 		var along_z: bool = footprint["along_z"]

@@ -8,8 +8,9 @@ extends RefCounted
 
 const DIRECTORY: String = "user://worlds"
 ## Raised when a saved world would no longer fit its map: 4 when the backyard's house (and the
-## map round it) began to be planned from the seed.
-const VERSION: int = 4
+## map round it) began to be planned from the seed; 5 when the yard's beds took styles and
+## the yard its features (a shed, a patio, a path...).
+const VERSION: int = 5
 
 ## Off, nothing is written or read: headless smoke runs must not touch the player's worlds.
 static var enabled: bool = true
