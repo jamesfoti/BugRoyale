@@ -15,6 +15,8 @@ uniform float emission_energy = 0.0;
 uniform float roughness : hint_range(0.0, 1.0) = 1.0;
 
 #include "res://shaders/toon_detail.gdshaderinc"
+// Cut off per pixel at the view's edge where a map asks (the garden's plants: LotStreamer).
+#include "res://shaders/view_cut.gdshaderinc"
 
 varying vec3 v_local;
 varying vec3 v_local_normal;
@@ -27,6 +29,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (past_view(v_world, CAMERA_POSITION_WORLD)) {
+		discard;
+	}
 	vec4 base = albedo;
 	if (use_albedo_texture) {
 		base *= texture(albedo_texture, UV * uv_scale + uv_offset);

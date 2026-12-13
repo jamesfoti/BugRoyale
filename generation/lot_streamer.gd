@@ -45,7 +45,7 @@ var _parts: Array[Dictionary] = []
 var _wait: float = 0.0
 var _first: bool = true
 var _cut_off: bool = false
-var _ground_materials: Array[ShaderMaterial] = []
+var _cut_materials: Array[ShaderMaterial] = []
 
 
 func _ready() -> void:
@@ -105,6 +105,7 @@ func _process(delta: float) -> void:
 		# Once play is on (the view is the terrain's by then): what is there now; what comes
 		# later is cut off as it is added.
 		_cut_off = true
+		_find_cut_materials()
 		var map: Node = get_parent()
 		if map != null:
 			for node: Node in map.find_children("*", "GeometryInstance3D", true, false):
@@ -163,23 +164,42 @@ func _switch(part: Dictionary, shown: bool, on: bool) -> void:
 	node.visible = shown
 
 
-## The ground's shader stops drawing at the view from the camera (terrarium_ground's
-## draw_distance and draw_origin), on every terrain of the map that has the parameter.
+## The ground and the plants stop drawing at the view from the camera, per pixel
+## (view_cut.gdshaderinc's draw_distance and draw_origin): the terrains' materials, and the
+## plants' under each part's "Plants" (the garden's, tiled too coarsely to cut off whole; the
+## toon style has made them shader materials by the time play starts).
 func _follow_camera() -> void:
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	if camera == null:
 		return
-	if _ground_materials.is_empty():
-		for terrain: ChunkedTerrainWorld in MapInfo.terrain_worlds(get_tree()):
-			var material: ShaderMaterial = terrain.terrain_material as ShaderMaterial
-			if material == null or material.shader == null:
-				continue
-			for uniform: Dictionary in material.shader.get_shader_uniform_list():
-				if uniform["name"] == "draw_distance":
-					material.set_shader_parameter(&"draw_distance", view)
-					_ground_materials.append(material)
-	for material: ShaderMaterial in _ground_materials:
+	for material: ShaderMaterial in _cut_materials:
 		material.set_shader_parameter(&"draw_origin", camera.global_position)
+
+
+## The materials cut off at the view (_follow_camera), once play is on.
+func _find_cut_materials() -> void:
+	var materials: Array = []
+	for terrain: ChunkedTerrainWorld in MapInfo.terrain_worlds(get_tree()):
+		materials.append(terrain.terrain_material)
+	for part: Dictionary in _parts:
+		var plants: Node = (part["node"] as Node).get_node_or_null(^"Plants")
+		if plants == null:
+			continue
+		for child: Node in plants.get_children():
+			if child is GeometryInstance3D:
+				materials.append((child as GeometryInstance3D).material_override)
+	for material: Variant in materials:
+		_take_cut_material(material as ShaderMaterial)
+
+
+func _take_cut_material(material: ShaderMaterial) -> void:
+	if material == null or material.shader == null or _cut_materials.has(material):
+		return
+	for uniform: Dictionary in material.shader.get_shader_uniform_list():
+		if uniform["name"] == "draw_distance":
+			material.set_shader_parameter(&"draw_distance", view)
+			_cut_materials.append(material)
+			return
 
 
 ## Ends a mesh's drawing at the view plus half its size (from the camera to its middle), unless
