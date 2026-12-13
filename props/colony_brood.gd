@@ -90,6 +90,16 @@ func dawn() -> int:
 	return hatched
 
 
+## Food taken from the store (a mouse at the entrance): at most what there is. Returns how much
+## was taken.
+func take_food(count: int) -> int:
+	var taken: int = clampi(count, 0, food)
+	if taken > 0:
+		food -= taken
+		changed.emit()
+	return taken
+
+
 ## An egg destroyed in the chamber.
 func lose_egg() -> void:
 	if eggs <= 0:

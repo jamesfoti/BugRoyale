@@ -26,7 +26,11 @@ extends GameMode
 ## food and leap at what comes near, with butterflies over the lurkers mending them; after dark
 ## cockroaches and centipedes come for the burrow, moths go for whoever carries a lit torch,
 ## and from the fourth night a beetle rams its way in. A worker that falls is gone for
-## good, and its food lies where it fell; you are back at the burrow after a few seconds. The burrow
+## good, and its food lies where it fell; you are back at the burrow after a few seconds. A
+## mouse (Mouse) lives in a nest at the foot of the house: asleep there by day, out at night for
+## the food lying about and then the colony's store at the entrance, which it nibbles until it
+## has had its fill. Hurt enough it runs home; cornered at the nest it fights; killed, it is a
+## feast of food where it fell, and another moves in a few nights later. The burrow
 ## is saved to disk with the ground it stands in (WorldSave) and is there, as left, next time. If
 ## the queen dies the colony is over.
 
@@ -136,6 +140,15 @@ const EGG_FOOTING: float = 0.5
 @export var deliver_radius: float = 3.5
 @export var soldier_carry: int = 3
 @export var laden_speed: float = 0.75
+@export_group("Mouse")
+## The mouse: whether one lives here, how many pieces of food it eats in a night, how much food
+## it leaves when killed, and how many nights its nest stands empty before another moves in.
+@export var mouse_enabled: bool = true
+@export var mouse_appetite: int = Mouse.APPETITE
+@export var mouse_feast: int = 18
+@export var mouse_return_nights: int = 2
+## How far its nest sits inside the yard from the house's wall.
+@export var mouse_nest_inset: float = 10.0
 @export_group("Eggs")
 ## Eggs lie this far from the queen on the chamber floor. (How many hornet hits one takes is
 ## AntEgg.MAX_HEALTH.)
@@ -182,6 +195,11 @@ var queen_carry: int = Carry.YOU
 var workers_alive: int = 0
 ## Food in hand, by fighter id (a worker carries one at most).
 var carried: Dictionary = {}
+## The mouse's nest (INF before it is placed), its health as last seen, and how many more dusks
+## its nest stands empty (0: a mouse lives there).
+var mouse_nest: Vector3 = Vector3.INF
+var mouse_health: float = Mouse.MAX_HEALTH
+var mouse_away: int = 0
 
 var queen: QueenAnt
 
@@ -205,6 +223,9 @@ var _shelter_timer: float = 0.0
 var _claims: Dictionary = {}
 var _forage_timer: float = 0.0
 var _eggs: Array[AntEgg] = []
+var _mouse: Mouse
+## When the mouse was last announced at the store (play_seconds), so it is not every bite.
+var _mouse_told: float = -INF
 
 
 ## The editor's numbers reach the brood and the counters here: an exported value is set after the
@@ -273,6 +294,7 @@ func _start_match() -> void:
 		for _index: int in brood.eggs:
 			_place_egg()
 	_scatter_food()
+	_settle_mouse()
 	farm = BurrowFarm.new()
 	farm.name = "BurrowFarm"
 	farm.team = TEAM
@@ -351,6 +373,7 @@ func _update_match(delta: float) -> void:
 		_respawn_timers.erase(fighter)
 		fighter.respawn_at(_respawn_point())
 	_tend_queen(delta)
+	_tend_mouse()
 	if founded:
 		_forage_tick(delta)
 		_tend_brood()
@@ -894,6 +917,116 @@ func _hatch() -> void:
 		announce("%d eggs hatched: new workers join the colony." % hatched, 4.0)
 
 
+# --- The mouse ---------------------------------------------------------------------------------
+
+
+## The mouse's nest (placed by the seed the first time) and, unless it stands empty, the mouse in
+## it with the health it had.
+func _settle_mouse() -> void:
+	if not mouse_enabled:
+		return
+	if mouse_nest == Vector3.INF:
+		mouse_nest = _mouse_nest_spot()
+	if mouse_nest == Vector3.INF:
+		return
+	MouseModel.build_nest(get_parent(), mouse_nest, hash([LoadingScreen.last_terrain_seed, "nest"]))
+	if mouse_away <= 0:
+		_spawn_mouse()
+
+
+func _spawn_mouse() -> void:
+	var terrain: Node3D = map.world if map.world != null else map.editable_terrain()
+	_mouse = Mouse.spawn(get_parent(), mouse_nest, map, terrain)
+	_mouse.appetite = mouse_appetite
+	_mouse.health.health = clampf(mouse_health, 1.0, Mouse.MAX_HEALTH)
+	_mouse.nibbled.connect(_on_mouse_nibbled)
+	_mouse.fled.connect(func() -> void: announce("The mouse bolts for its nest.", 3.0))
+	_mouse.slain.connect(_on_mouse_slain)
+
+
+## Where the mouse nests, from the seed: in the yard at the foot of the house (the yard's edge
+## nearest the house's middle, mouse_nest_inset in), anywhere along it; on a map without a
+## house, anywhere in the yard. INF when there is no ground for it.
+func _mouse_nest_spot() -> Vector3:
+	var roll := RandomNumberGenerator.new()
+	roll.seed = hash([LoadingScreen.last_terrain_seed, "mouse_nest"])
+	var yard: Rect2 = map.open_area
+	if not yard.has_area():
+		yard = Rect2(
+			map.bounds.position.x, map.bounds.position.z, map.bounds.size.x, map.bounds.size.z
+		)
+	var house: Rect2 = Rect2()
+	for node: Node in get_tree().get_nodes_in_group(&"map_ceiling"):
+		if node.has_method("get_house_rect"):
+			house = node.call("get_house_rect")
+	for attempt: int in 12:
+		var column: Vector2 = Mouse.nest_column(yard, house, mouse_nest_inset, roll.randf())
+		if not house.has_area():
+			column = Vector2(
+				lerpf(yard.position.x, yard.end.x, roll.randf_range(0.15, 0.85)),
+				lerpf(yard.position.y, yard.end.y, roll.randf_range(0.15, 0.85))
+			)
+		var spot := Vector3(column.x, 0.0, column.y)
+		var ground: Dictionary = map.ground_hit(spot)
+		if not ground.is_empty():
+			spot = ground.position
+		elif map.world != null and map.world.has_method("get_surface_height_at"):
+			spot.y = float(map.world.call("get_surface_height_at", spot))
+		else:
+			continue
+		if not map.is_underwater(spot + Vector3.UP * 0.5):
+			return spot
+	return Vector3.INF
+
+
+## The mouse's word each frame: night or not, and the store at the entrance while it holds food.
+func _tend_mouse() -> void:
+	if _mouse == null or not is_instance_valid(_mouse):
+		return
+	_mouse.night = cycle.is_night()
+	_mouse.store = home if founded and brood.food > 0 else Vector3.INF
+	if _mouse.is_alive():
+		mouse_health = _mouse.health.health
+
+
+func _on_mouse_nibbled() -> void:
+	brood.take_food(1)
+	if play_seconds - _mouse_told > 20.0:
+		_mouse_told = play_seconds
+		announce("The mouse is at the entrance, eating the colony's food. %s" % brood.text(), 3.0)
+
+
+## A feast where it fell; the nest stands empty a few nights.
+func _on_mouse_slain() -> void:
+	var spot: Vector3 = _mouse.global_position
+	for index: int in mouse_feast:
+		_place_food(map.ground_point_near(spot, 1.0, 7.0, 0.4), index)
+	mouse_away = mouse_return_nights
+	mouse_health = Mouse.MAX_HEALTH
+	announce("The mouse is dead: %d food lies where it fell." % mouse_feast, 5.0)
+
+
+func _mouse_dusk() -> void:
+	if not mouse_enabled or mouse_nest == Vector3.INF:
+		return
+	if _mouse != null and is_instance_valid(_mouse) and _mouse.is_alive():
+		if nights == 0:
+			announce("A mouse comes out of its nest by the house, hungry for your food.", 4.0)
+		return
+	if mouse_away > 0:
+		mouse_away -= 1
+	if mouse_away <= 0:
+		_spawn_mouse()
+		announce("A new mouse has moved into the nest by the house.", 4.0)
+
+
+## The night's carcass is gone by morning.
+func _mouse_dawn() -> void:
+	if _mouse != null and is_instance_valid(_mouse) and not _mouse.is_alive():
+		_mouse.queue_free()
+		_mouse = null
+
+
 # --- Night and day -----------------------------------------------------------------------------
 
 
@@ -916,6 +1049,7 @@ func _on_dusk() -> void:
 		)
 	else:
 		announce("Night %d falls. They're coming." % (nights + 1), 4.0)
+	_mouse_dusk()
 
 
 func _on_rain_began(storm: bool) -> void:
@@ -942,6 +1076,7 @@ func _on_dawn() -> void:
 	director.hasten_lull(first_hornets_seconds)
 	_scatter_food()
 	_send_day_spiders()
+	_mouse_dawn()
 	if founded:
 		_hatch()
 		_dawn_on_the_egg()
@@ -1287,6 +1422,7 @@ func _snapshot_state() -> Dictionary:
 		"queen_carry": queen_carry,
 		"workers_alive": workers_alive,
 		"carried": carried.duplicate(),
+		"mouse": {"nest": mouse_nest, "health": mouse_health, "away": mouse_away},
 		"farm": farm.export_state() if farm != null else farm_state,
 		"weather": weather.export_state() if weather != null else weather_state,
 		"fire": _fire_state(),
@@ -1325,6 +1461,10 @@ func _apply_state(state: Dictionary) -> void:
 		carried = {}
 		for fighter_id: Variant in state["carried"]:
 			carried[int(fighter_id)] = int(state["carried"][fighter_id])
+	var mouse_state: Dictionary = state.get("mouse", {})
+	mouse_nest = mouse_state.get("nest", mouse_nest)
+	mouse_health = float(mouse_state.get("health", mouse_health))
+	mouse_away = int(mouse_state.get("away", mouse_away))
 	farm_state = state.get("farm", farm_state)
 	weather_state = state.get("weather", weather_state)
 	if weather != null and state.has("weather"):
