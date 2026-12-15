@@ -126,6 +126,9 @@ const SOURCES: Dictionary = {
 	&"pepper": {"kind": Kind.PUMPKIN, "chance": 0.4},
 	&"marigold": {"kind": Kind.SUNFLOWER, "chance": 0.5},
 	&"grass": {"kind": Kind.CLOVER, "chance": 0.06},
+	&"vine": {"kind": Kind.BEAN, "chance": 0.3},
+	&"lily": {"kind": Kind.CLOVER, "chance": 0.3},
+	&"weed": {"kind": Kind.CLOVER, "chance": 0.1},
 	# The terrarium.
 	&"ferns": {"kind": Kind.CLOVER, "chance": 0.15},
 	&"nerve_plants": {"kind": Kind.BEAN, "chance": 0.15},

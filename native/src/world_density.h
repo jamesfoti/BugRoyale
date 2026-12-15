@@ -31,6 +31,8 @@ namespace godot {
 // positive side; and have "holes" (Array of AABB, world space) cut through it: a wall's doors
 // and windows. "ground": of the map's own ground. "tint": its colour (alpha 0 for a flat one).
 // "material": the TerrainMaterials kind it digs as (a house's wood, a pier's concrete).
+// "water": true makes it no solid but standing water (`WorldDensity::pools`): a chunk build
+// fills the open cells inside it (a paddling pool's, a pond's) with still water.
 struct SolidShape {
 	enum Shape {
 		STADIUM,
@@ -142,6 +144,9 @@ public:
 	bool termite_mounds_enabled = false;
 	TermiteMounds termites;
 	std::vector<SolidShape> solids;
+	// The solids marked "water": the still water a chunk build pours into the open cells inside
+	// them (LiquidSeed), never ground themselves.
+	std::vector<SolidShape> pools;
 	Array solids_source;
 	Ref<TerrainEdits> terrain_edits;
 	int ore_seed = 0;

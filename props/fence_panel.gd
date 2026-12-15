@@ -13,13 +13,21 @@ var _left: float = HEALTH
 
 
 ## A bay `width` wide (along local X) and `height` tall, its foot at the origin: the fabric in
-## `fabric`, the tension wire `wire_radius` thick in `wire`.
+## `fabric`, the tension wire `wire_radius` thick in `wire`. blocks: a wall bugs can't pass
+## (MapInfo.STRUCTURE_LAYER too) until a pickaxe breaks it out, for a fence with no barrier.
 static func create(
-	width: float, height: float, fabric: Material, wire: Material, wire_radius: float
+	width: float,
+	height: float,
+	fabric: Material,
+	wire: Material,
+	wire_radius: float,
+	blocks: bool = false
 ) -> FencePanel:
 	var panel := FencePanel.new()
 	panel.name = "FencePanel"
 	panel.collision_layer = MapInfo.BREAKABLE_LAYER
+	if blocks:
+		panel.collision_layer |= MapInfo.STRUCTURE_LAYER
 	panel.collision_mask = 0
 	var sheet := MeshInstance3D.new()
 	sheet.name = "Fabric"

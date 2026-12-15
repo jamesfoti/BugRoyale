@@ -14,6 +14,8 @@ extends Node
 signal dusk
 signal dawn
 
+## The group a cycle joins, for what lights up after dark (StringLights).
+const GROUP: StringName = &"day_cycle"
 ## Seconds of daylight, then of night, in one cycle.
 const DAY_SECONDS: float = 300.0
 const NIGHT_SECONDS: float = 180.0
@@ -76,6 +78,10 @@ var _was_night: bool = false
 ## Share of the probe's rays that reach open air, eased.
 var _sky: float = 1.0
 var _sky_rays: PackedVector3Array = sky_fan()
+
+
+func _enter_tree() -> void:
+	add_to_group(GROUP)
 
 
 func _process(delta: float) -> void:

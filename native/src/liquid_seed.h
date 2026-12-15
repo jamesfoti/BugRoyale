@@ -1,6 +1,6 @@
 // What a chunk build hands the liquids (`TerrainLiquids`): which of the chunk's own cells are
 // solid ground, and the liquid the map starts with in them (the aquifers' water in the caves,
-// the lakes' on the ground), made on the worker from the field the chunk was meshed from. A
+// the lakes' on the ground, the pools' a builder fills), made on the worker from the field the chunk was meshed from. A
 // chunk owns `cells` samples a side from its corner; the last sample of its field belongs to the
 // next chunk.
 #pragma once
@@ -13,6 +13,7 @@
 namespace godot {
 
 class SignedDensityField;
+struct SolidShape;
 class TerrainSettings;
 class WorldDensity;
 
@@ -52,6 +53,13 @@ public:
 
 	int index(int p_x, int p_y, int p_z) const { return p_x + (p_y + p_z * cells) * cells; }
 	static void fill_cell(LocalVector<float> &r_mass, bool &r_any_water, int p_cells, int p_cell, double p_fill);
+	// A pool's still water (WorldDensity::pools) in the chunk's open cells inside it, up to its top.
+	static void fill_pool(const SolidShape &p_pool, const uint8_t *p_solid, LocalVector<float> &r_mass,
+			bool &r_any_water, int p_cells, const Vector3 &p_grid_world_origin, const Vector3i &p_grid_offset,
+			double p_bottom_y, double p_step);
+	// The seed's mass and kinds from the gathered mass (nothing when no cell got any water).
+	static void finish_mass(const Ref<LiquidSeed> &p_seed, const LocalVector<float> &p_mass, bool p_any_water,
+			int p_cells);
 	bool is_dry() const { return mass.is_empty(); }
 
 	// Script access (the tests).

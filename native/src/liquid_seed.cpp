@@ -52,11 +52,28 @@ Ref<LiquidSeed> LiquidSeed::from_field(const Ref<SignedDensityField> &p_field, W
 	if (caves != nullptr && caves->water_top < bottom_y) {
 		caves = nullptr;
 	}
-	if (caves == nullptr && lakes == nullptr && rivers == nullptr) {
+	// The pools reaching into this chunk (a paddling pool's, a pond's water).
+	LocalVector<const SolidShape *> pools;
+	AABB chunk_box(v3(p_grid_world_origin.x + (double)grid_offset.x * p_step - p_step * 0.5, bottom_y,
+						   p_grid_world_origin.z + (double)grid_offset.z * p_step - p_step * 0.5),
+			v3((double)p_cells * p_step, (double)p_cells * p_step, (double)p_cells * p_step));
+	for (const SolidShape &pool : p_density->pools) {
+		if (pool.bounds.intersects(chunk_box)) {
+			pools.push_back(&pool);
+		}
+	}
+	if (caves == nullptr && lakes == nullptr && rivers == nullptr && pools.is_empty()) {
 		return seed;
 	}
 	LocalVector<float> mass;
 	bool any_water = false;
+	for (const SolidShape *pool : pools) {
+		fill_pool(*pool, solid, mass, any_water, p_cells, p_grid_world_origin, grid_offset, bottom_y, p_step);
+	}
+	if (caves == nullptr && lakes == nullptr && rivers == nullptr) {
+		finish_mass(seed, mass, any_water, p_cells);
+		return seed;
+	}
 	for (int z = 0; z < p_cells; z++) {
 		double world_z = (double)p_grid_world_origin.z + (double)(grid_offset.z + z) * p_step;
 		for (int x = 0; x < p_cells; x++) {
@@ -103,18 +120,56 @@ Ref<LiquidSeed> LiquidSeed::from_field(const Ref<SignedDensityField> &p_field, W
 			}
 		}
 	}
-	if (any_water) {
-		int count = p_cells * p_cells * p_cells;
-		seed->mass.resize(count);
-		seed->kind.resize(count);
-		float *mass_out = seed->mass.ptrw();
-		uint8_t *kind_out = seed->kind.ptrw();
-		for (int cell = 0; cell < count; cell++) {
-			mass_out[cell] = mass[cell];
-			kind_out[cell] = mass[cell] > 0.0f ? TerrainLiquids::KIND_WATER : TerrainLiquids::KIND_NONE;
+	finish_mass(seed, mass, any_water, p_cells);
+	return seed;
+}
+
+void LiquidSeed::finish_mass(const Ref<LiquidSeed> &p_seed, const LocalVector<float> &p_mass, bool p_any_water,
+		int p_cells) {
+	if (!p_any_water) {
+		return;
+	}
+	int count = p_cells * p_cells * p_cells;
+	p_seed->mass.resize(count);
+	p_seed->kind.resize(count);
+	float *mass_out = p_seed->mass.ptrw();
+	uint8_t *kind_out = p_seed->kind.ptrw();
+	for (int cell = 0; cell < count; cell++) {
+		mass_out[cell] = p_mass[cell];
+		kind_out[cell] = p_mass[cell] > 0.0f ? TerrainLiquids::KIND_WATER : TerrainLiquids::KIND_NONE;
+	}
+}
+
+void LiquidSeed::fill_pool(const SolidShape &p_pool, const uint8_t *p_solid, LocalVector<float> &r_mass,
+		bool &r_any_water, int p_cells, const Vector3 &p_grid_world_origin, const Vector3i &p_grid_offset,
+		double p_bottom_y, double p_step) {
+	double pool_bottom = (double)p_pool.bounds.position.y;
+	double pool_top = (double)p_pool.bounds.get_end().y;
+	// Where in the pool's height its outline is tested (its planes and holes may cut it).
+	double middle_y = (pool_bottom + pool_top) * 0.5;
+	for (int z = 0; z < p_cells; z++) {
+		double world_z = (double)p_grid_world_origin.z + (double)(p_grid_offset.z + z) * p_step;
+		for (int x = 0; x < p_cells; x++) {
+			double world_x = (double)p_grid_world_origin.x + (double)(p_grid_offset.x + x) * p_step;
+			if (p_pool.sdf(v3(world_x, middle_y, world_z)) > 0.0) {
+				continue;
+			}
+			for (int y = 0; y < p_cells; y++) {
+				double cell_bottom = p_bottom_y + (double)y * p_step;
+				if (cell_bottom + p_step <= pool_bottom) {
+					continue;
+				}
+				double fill = tmath::clampd((pool_top - cell_bottom) / p_step, 0.0, 1.0);
+				if (fill < (double)TerrainLiquids::MIN_MASS) {
+					break;
+				}
+				int cell = p_cells * p_cells * z + p_cells * y + x;
+				if (p_solid[cell] == 0) {
+					fill_cell(r_mass, r_any_water, p_cells, cell, fill);
+				}
+			}
 		}
 	}
-	return seed;
 }
 
 void LiquidSeed::fill_cell(LocalVector<float> &r_mass, bool &r_any_water, int p_cells, int p_cell, double p_fill) {

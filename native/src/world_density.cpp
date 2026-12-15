@@ -105,10 +105,16 @@ AABB WorldDensity::solid_bounds(const Dictionary &solid) {
 void WorldDensity::set_solids(const Array &value) {
 	solids_source = value;
 	solids.clear();
+	pools.clear();
 	region_solids.clear();
 	for (int index = 0; index < value.size(); index++) {
-		solids.push_back(SolidShape::from(value[index]));
-		region_solids.push_back(index);
+		Dictionary data = value[index];
+		if ((bool)data.get("water", false)) {
+			pools.push_back(SolidShape::from(data));
+			continue;
+		}
+		region_solids.push_back((int)solids.size());
+		solids.push_back(SolidShape::from(data));
 	}
 }
 
@@ -314,6 +320,7 @@ Ref<WorldDensity> WorldDensity::clone_for_build() const {
 	clone->termite_mounds_enabled = termite_mounds_enabled;
 	clone->termite_mound_noise = termite_mound_noise;
 	clone->solids = solids;
+	clone->pools = pools;
 	clone->solids_source = solids_source;
 	clone->region_solids.clear();
 	for (int index = 0; index < (int)solids.size(); index++) {

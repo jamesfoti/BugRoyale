@@ -5,7 +5,9 @@ extends RefCounted
 ## at the foot of the house with a table, chairs and pots, a rain barrel by the house's wall,
 ## flower borders along the fence, a path from the house's steps (stepping stones, brick or
 ## gravel) to the shed or out across the yard, and, in what room the beds leave, a birdbath, a
-## bench and pots. Each game rolls which of them it has, and where.
+## bench and pots. Each game rolls which of them it has, and where. GardenExtras lays out and
+## builds the rest (arches, a vegetable patch, a gazebo, a tree, statues, a porch bed, a
+## playhouse, a paddling pool, a pond, string lights, vines, a hose and the messy patches).
 ##
 ## Sizes are real metres (a 2.4 m shed, a 0.9 m compost bay), laid out in the garden's own
 ## frame (real metres from its centre, as the beds are) and built at the garden's scale as the
@@ -15,10 +17,37 @@ extends RefCounted
 ## A feature is a Dictionary: "kind" (Kind), "rect" (its footprint, Rect2), "facing" (the way
 ## its front or door looks, a unit Vector2) and what its kind needs besides. A path's "pieces"
 ## are its stones or its stretches of brick or gravel, each a Dictionary with "rect" (where it
-## lies, from above) and "at", "yaw", "size".
+## lies, from above) and "at", "yaw", "size"; any feature with "pieces" (a hose, string lights'
+## poles) covers only them (footprints()).
 
-enum Kind { SHED, COMPOST, PATIO, RAIN_BARREL, BORDER, PATH, BIRDBATH, BENCH, POTS }
+enum Kind {
+	SHED,
+	COMPOST,
+	PATIO,
+	RAIN_BARREL,
+	BORDER,
+	PATH,
+	BIRDBATH,
+	BENCH,
+	POTS,
+	ARCH,
+	VEG_PATCH,
+	GAZEBO,
+	TREE,
+	STATUE,
+	PORCH_BED,
+	PLAYHOUSE,
+	PADDLING_POOL,
+	POND,
+	STRING_LIGHTS,
+	VINES,
+	HOSE,
+	BARE_PATCH,
+	WILD_CORNER,
+}
 enum Paving { STEPPING, BRICK, GRAVEL }
+## A border's edge on the yard's side: none, a row of bricks, or concrete blocks.
+enum Edging { NONE, BRICK, BLOCK }
 
 ## How often a game has each (a border can come twice).
 const SHED_CHANCE: float = 0.6
@@ -42,6 +71,8 @@ const SHED_DOOR := Vector2(0.9, 1.85)
 const SHED_WINDOW := Vector2(0.6, 0.45)
 const SHED_WINDOW_SILL: float = 1.05
 const FENCE_GAP: float = 0.25
+## How often a shed has ivy up a side wall.
+const SHED_IVY_CHANCE: float = 0.4
 const SHED_COLORS: Array[Color] = [
 	Color(0.47, 0.55, 0.42), Color(0.55, 0.22, 0.18), Color(0.6, 0.46, 0.32), Color(0.4, 0.47, 0.55)
 ]
@@ -87,6 +118,10 @@ const BORDER_LENGTH := Vector2(2.5, 7.0)
 const BORDER_RAISE: float = 0.03
 const MULCH_COLOR := Color(0.24, 0.15, 0.1)
 const BORDER_SPACING: float = 0.35
+## A border's edging: how often each (none, brick, block), and the blocks' size and colour.
+const EDGING_SHARES: Array[float] = [0.4, 0.3, 0.3]
+const BLOCK_EDGE := Vector3(0.4, 0.2, 0.15)
+const BLOCK_COLOR := Color(0.6, 0.6, 0.57)
 ## A path: its paving's width, a stone's radius and the stones' spacing, a stretch's length,
 ## how high it lies over the ground, and how far its bends wander off the straight line.
 const PATH_WIDTH: Dictionary = {Paving.STEPPING: 0.5, Paving.BRICK: 0.7, Paving.GRAVEL: 0.85}
@@ -141,24 +176,49 @@ static func lay_out(
 	var placed: Array[Dictionary] = []
 	if rng.randf() < SHED_CHANCE:
 		_add(placed, _shed(rng, yard, fits, placed))
+	if rng.randf() < GardenExtras.GAZEBO_CHANCE:
+		_add(placed, GardenExtras.gazebo(rng, yard, house, fits, placed))
 	if rng.randf() < COMPOST_CHANCE:
 		_add(placed, _compost(rng, yard, fits, placed))
 	if house.has_area() and rng.randf() < PATIO_CHANCE:
 		_add(placed, _patio(rng, house, fits, placed))
+	if rng.randf() < GardenExtras.PORCH_BED_CHANCE:
+		_add(placed, GardenExtras.porch_bed(rng, house, steps, fits, placed))
 	if house.has_area() and rng.randf() < RAIN_BARREL_CHANCE:
 		_add(placed, _barrel(rng, house, fits, placed))
 	for border: int in 2:
 		if rng.randf() < BORDER_CHANCE * (1.0 if border == 0 else 0.5):
 			_add(placed, _border(rng, yard, fits, placed))
+	if rng.randf() < GardenExtras.WILD_CORNER_CHANCE:
+		_add(placed, GardenExtras.wild_corner(rng, yard, fits, placed))
+	if rng.randf() < GardenExtras.VEG_PATCH_CHANCE:
+		_add(placed, GardenExtras.veg_patch(rng, yard, house, fits, placed))
+	if rng.randf() < GardenExtras.POND_CHANCE:
+		_add(placed, GardenExtras.pond(rng, yard, house, fits, placed))
+	if rng.randf() < GardenExtras.TREE_CHANCE:
+		_add(placed, GardenExtras.tree(rng, yard, house, fits, placed))
+	if rng.randf() < GardenExtras.PLAYHOUSE_CHANCE:
+		_add(placed, GardenExtras.playhouse(rng, yard, house, fits, placed))
 	if rng.randf() < PATH_CHANCE:
 		_add(placed, _path(rng, yard, house, steps, fits, placed))
+	if rng.randf() < GardenExtras.ARCH_CHANCE:
+		_add(placed, GardenExtras.arch(rng, yard, fits, placed))
+	if rng.randf() < GardenExtras.VINES_CHANCE:
+		_add(placed, GardenExtras.vines(rng, yard, house, fits, placed))
 	return placed
 
 
-## The features that take what room the beds left: a birdbath, a bench and pots. taken: the
-## footprints already down (beds and the first features).
+## The features that take what room the beds left: a birdbath, a bench, pots, a paddling
+## pool, a dug patch, statues, string lights and a hose. taken: the footprints already down
+## (beds and the first features); features: the first features themselves; beds: the beds'.
 static func lay_out_after(
-	rng: RandomNumberGenerator, yard: Rect2, house: Rect2, fits: Callable, taken: Array[Rect2]
+	rng: RandomNumberGenerator,
+	yard: Rect2,
+	house: Rect2,
+	fits: Callable,
+	taken: Array[Rect2],
+	features: Array[Dictionary] = [],
+	beds: Array[Rect2] = []
 ) -> Array[Dictionary]:
 	var placed: Array[Dictionary] = []
 	var blockers: Array[Dictionary] = []
@@ -170,14 +230,31 @@ static func lay_out_after(
 		_add(placed, _bench(rng, yard, fits, blockers + placed), blockers)
 	if rng.randf() < POTS_CHANCE:
 		_add(placed, _pots(rng, yard, house, fits, blockers + placed), blockers)
+	if rng.randf() < GardenExtras.PADDLING_POOL_CHANCE:
+		_add(
+			placed, GardenExtras.paddling_pool(rng, yard, house, fits, blockers + placed), blockers
+		)
+	if rng.randf() < GardenExtras.BARE_PATCH_CHANCE:
+		_add(placed, GardenExtras.bare_patch(rng, yard, house, fits, blockers + placed), blockers)
+	if rng.randf() < GardenExtras.STATUE_CHANCE:
+		for statue: Dictionary in GardenExtras.statues(rng, yard, house, fits, blockers + placed):
+			_add(placed, statue, blockers)
+	if rng.randf() < GardenExtras.STRING_LIGHTS_CHANCE:
+		_add(
+			placed,
+			GardenExtras.string_lights(rng, yard, house, fits, features + placed, blockers),
+			blockers
+		)
+	if rng.randf() < GardenExtras.HOSE_CHANCE:
+		_add(placed, GardenExtras.hose(rng, yard, house, fits, features + placed, beds), blockers)
 	return placed
 
 
-## Every footprint the features cover, a path's pieces each.
+## Every footprint the features cover, a path's (or a hose's, or string lights') pieces each.
 static func footprints(features: Array[Dictionary]) -> Array[Rect2]:
 	var rects: Array[Rect2] = []
 	for feature: Dictionary in features:
-		if int(feature["kind"]) == Kind.PATH:
+		if feature.has("pieces"):
 			for piece: Dictionary in feature["pieces"]:
 				rects.append(piece["rect"])
 		else:
@@ -246,6 +323,7 @@ static func _shed(
 				"facing": facing,
 				"color": SHED_COLORS[rng.randi_range(0, SHED_COLORS.size() - 1)],
 				"window": rng.randf() < 0.7,
+				"ivy": rng.randf() < SHED_IVY_CHANCE,
 			}
 	return {}
 
@@ -335,7 +413,7 @@ static func _border(
 				"kind": Kind.BORDER,
 				"rect": rect,
 				"facing": placing["facing"],
-				"edging": rng.randf() < 0.5,
+				"edging": _pick(rng, EDGING_SHARES),
 			}
 	return {}
 
@@ -612,6 +690,19 @@ static func _turned_rect(at: Vector2, size: Vector2, yaw: float) -> Rect2:
 	return Rect2(at - across * 0.5, across)
 
 
+## An index drawn by shares.
+static func _pick(rng: RandomNumberGenerator, shares: Array[float]) -> int:
+	var total: float = 0.0
+	for share: float in shares:
+		total += share
+	var drawn: float = rng.randf() * total
+	for index: int in shares.size():
+		drawn -= shares[index]
+		if drawn <= 0.0:
+			return index
+	return shares.size() - 1
+
+
 static func _shuffle(rng: RandomNumberGenerator, items: Array) -> void:
 	for index: int in range(items.size() - 1, 0, -1):
 		var swap: int = rng.randi_range(0, index)
@@ -650,11 +741,14 @@ static func solids(
 		Kind.POTS:
 			for pot: Dictionary in feature["pots"]:
 				builder.pot(pot)
+		_:
+			GardenExtras.solids(feature, builder)
 	return builder.out
 
 
-## The plants a feature grows (its pots' and its border's): each {"at" (world, on the soil),
-## "kind" (GardenBuilder.Plant), "size" (a share of the usual)}.
+## The plants a feature grows (its pots', its border's, a shed's ivy and GardenExtras'): each
+## {"at" (world, on the soil), "kind" (GardenBuilder.Plant), "size" (a share of the usual)},
+## and "normal" for one growing out of a wall (the way its leaves face).
 static func plants(
 	feature: Dictionary, origin: Vector3, scale: float, ground: Callable, rng: RandomNumberGenerator
 ) -> Array[Dictionary]:
@@ -689,6 +783,20 @@ static func plants(
 				at.y = top
 				var kind: int = kinds[(column + row) % kinds.size()]
 				out.append({"at": at, "kind": kind, "size": rng.randf_range(0.85, 1.25)})
+	if int(feature["kind"]) == Kind.SHED and bool(feature.get("ivy", false)):
+		# Up the wall to the door's left, from the ground.
+		var facing: Vector2 = feature["facing"]
+		var left := Vector2(facing.y, -facing.x)
+		var rect: Rect2 = feature["rect"]
+		var wall: Vector2 = rect.get_center() + left * _half_across(rect, left)
+		var along := Vector2(absf(facing.x), absf(facing.y))
+		var span: float = _half_across(rect, along) * 2.0
+		out.append_array(
+			GardenExtras.wall_vines(
+				builder, wall, left, along, span * 0.7, SHED_WALL * 0.9, builder.high(rect), rng
+			)
+		)
+	out.append_array(GardenExtras.plants(feature, builder, rng))
 	return out
 
 
@@ -816,14 +924,21 @@ class _Builder:
 			)
 		block(rect, buried, wall_top, TerrainMaterials.Kind.WOOD, feature["color"], holes)
 		# A gable roof over the walls and the eaves, its ridge along the long side.
-		var eaves: Rect2 = rect.grow(SHED_EAVES)
-		var rise: float = SHED_RISE * scale
-		var roof: Dictionary = block(
-			eaves, wall_top - lap, wall_top + rise, TerrainMaterials.Kind.SHINGLES, ROOF_COLOR
+		gable(
+			rect.grow(SHED_EAVES),
+			wall_top - lap,
+			wall_top + SHED_RISE * scale,
+			TerrainMaterials.Kind.SHINGLES,
+			ROOF_COLOR
 		)
-		var area: Rect2 = world_rect(eaves)
+
+	## A gable roof over a footprint (garden frame), its ridge along the longer side at ridge_y.
+	func gable(rect: Rect2, bottom: float, ridge_y: float, kind: int, color: Color) -> Dictionary:
+		var roof: Dictionary = block(rect, bottom, ridge_y, kind, color)
+		var area: Rect2 = world_rect(rect)
 		var middle: Vector2 = area.get_center()
-		var ridge := Vector3(middle.x, wall_top + rise, middle.y)
+		var ridge := Vector3(middle.x, ridge_y, middle.y)
+		var rise: float = ridge_y - bottom
 		var planes: Array[Plane] = []
 		if area.size.x >= area.size.y:
 			var slope: float = rise / (area.size.y * 0.5)
@@ -834,6 +949,101 @@ class _Builder:
 			planes.append(Plane(Vector3(-slope, 1.0, 0.0).normalized(), ridge))
 			planes.append(Plane(Vector3(slope, 1.0, 0.0).normalized(), ridge))
 		roof["planes"] = planes
+		return roof
+
+	## A pyramid roof over a footprint (garden frame), from bottom up to its apex over the middle.
+	func pyramid(rect: Rect2, bottom: float, apex: float, kind: int, color: Color) -> Dictionary:
+		var roof: Dictionary = block(rect, bottom, apex, kind, color)
+		var area: Rect2 = world_rect(rect)
+		var middle: Vector2 = area.get_center()
+		var top := Vector3(middle.x, apex, middle.y)
+		var slope_x: float = (apex - bottom) / (area.size.x * 0.5)
+		var slope_z: float = (apex - bottom) / (area.size.y * 0.5)
+		var planes: Array[Plane] = [
+			Plane(Vector3(slope_x, 1.0, 0.0).normalized(), top),
+			Plane(Vector3(-slope_x, 1.0, 0.0).normalized(), top),
+			Plane(Vector3(0.0, 1.0, slope_z).normalized(), top),
+			Plane(Vector3(0.0, 1.0, -slope_z).normalized(), top),
+		]
+		roof["planes"] = planes
+		return roof
+
+	## A box turned by yaw about the vertical (its x along the yaw, its z across) and then by
+	## `tilt` in its own frame: its middle at a point of the garden's frame and a world height,
+	## its size in real metres.
+	func turned(
+		at: Vector2,
+		center_y: float,
+		size: Vector3,
+		yaw: float,
+		kind: int,
+		color: Color,
+		tilt: Basis = Basis()
+	) -> Dictionary:
+		var middle: Vector3 = world(at)
+		var piece: Dictionary = TerrainStructures.box(
+			size * scale,
+			Vector3(middle.x, center_y, middle.z),
+			kind as TerrainMaterials.Kind,
+			color
+		)
+		piece["basis"] = Basis(Vector3.UP, -yaw) * tilt
+		out.append(piece)
+		return piece
+
+	## A stadium (half_length and radius in real metres, its length along z or x) at a point,
+	## bottom to top (world y): a wall `shell` thick if over 0, cut by `planes`.
+	func oval(
+		at: Vector2,
+		half_length: float,
+		radius: float,
+		bottom: float,
+		top: float,
+		along_z: bool,
+		kind: int,
+		color: Color,
+		shell: float = 0.0,
+		planes: Array[Plane] = []
+	) -> Dictionary:
+		var middle: Vector3 = world(at)
+		var tint: Color = color
+		tint.a = 0.0
+		var piece: Dictionary = {
+			"center": Vector3(middle.x, bottom, middle.z),
+			"half_length": half_length * scale,
+			"radius": radius * scale,
+			"height": top - bottom,
+			"along_z": along_z,
+			"material": kind,
+			"tint": tint,
+		}
+		if shell > 0.0:
+			piece["shell"] = shell * scale
+		if not planes.is_empty():
+			piece["planes"] = planes
+		out.append(piece)
+		return piece
+
+	## Still water filling a stadium from bottom to top (world y): no solid, the terrain's
+	## liquids pour it in when the chunks build (WorldDensity's pools).
+	func water(
+		at: Vector2, half_length: float, radius: float, bottom: float, top: float, along_z: bool
+	) -> void:
+		var middle: Vector3 = world(at)
+		(
+			out
+			. append(
+				{
+					"center": Vector3(middle.x, bottom, middle.z),
+					"half_length": half_length * scale,
+					"radius": radius * scale,
+					"height": top - bottom,
+					"along_z": along_z,
+					"water": true,
+					"tint": Color(0.2, 0.35, 0.4, 0.0),
+				}
+			)
+		)
 
 	func compost(feature: Dictionary) -> void:
 		var rect: Rect2 = feature["rect"]
@@ -942,12 +1152,13 @@ class _Builder:
 		var rect: Rect2 = feature["rect"]
 		var top: float = high(rect) + BORDER_RAISE * scale
 		var buried: float = low(rect) - 3.0
-		if bool(feature["edging"]):
+		var edging: int = int(feature["edging"])
+		var facing: Vector2 = feature["facing"]
+		var edge_center: Vector2 = (
+			rect.get_center() + facing * GardenFeatures._half_across(rect, facing)
+		)
+		if edging == Edging.BRICK:
 			# A brick edge along the side looking into the yard.
-			var facing: Vector2 = feature["facing"]
-			var edge_center: Vector2 = (
-				rect.get_center() + facing * GardenFeatures._half_across(rect, facing)
-			)
 			var edge_size := Vector2(
 				rect.size.x if facing.x == 0.0 else 0.1, rect.size.y if facing.y == 0.0 else 0.1
 			)
@@ -958,6 +1169,26 @@ class _Builder:
 				TerrainMaterials.Kind.BRICK,
 				Color(0.58, 0.3, 0.22)
 			)
+		elif edging == Edging.BLOCK:
+			# Concrete blocks end to end, a little apart, standing proud of the mulch.
+			var along := Vector2(absf(facing.y), absf(facing.x))
+			var span: float = GardenFeatures._half_across(rect, along) * 2.0
+			var count: int = maxi(roundi(span / BLOCK_EDGE.x), 1)
+			var length: float = span / count
+			for index: int in count:
+				var middle: Vector2 = (
+					edge_center + along * (length * (index + 0.5) - span * 0.5) - facing * 0.04
+				)
+				var size: Vector2 = along * (length - 0.012) + facing.abs() * BLOCK_EDGE.z
+				var shade: Color = BLOCK_COLOR * (0.94 + 0.08 * fposmod(index * 0.618, 1.0))
+				shade.a = 1.0
+				block(
+					Rect2(middle - size * 0.5, size),
+					buried,
+					top + BLOCK_EDGE.y * scale,
+					TerrainMaterials.Kind.CONCRETE,
+					shade
+				)
 		block(rect, buried, top, TerrainMaterials.Kind.NATURAL, MULCH_COLOR)
 
 	func path(feature: Dictionary) -> void:

@@ -5,8 +5,10 @@ extends Node3D
 ## the heights they are sold in), filled with soil and planted with lettuce, bush beans, peppers
 ## and marigolds; wire arch panels and obelisks in the beds; what else a backyard has
 ## (GardenFeatures: a shed, compost bins, a patio, a rain barrel, borders, a path, a birdbath, a
-## bench, pots), each game its own; grass tufts across the lawn; and a house, a chain-link fence
-## and trees beyond the edge for scenery.
+## bench, pots; GardenExtras: arches, a vegetable patch, a gazebo, a tree, statues, a porch bed,
+## a playhouse, a paddling pool, a pond, string lights, vines, a hose, a dug patch and a wild
+## corner; GardenDressing draws their canopies, chicken wire, cages and lights), each game its
+## own; grass tufts across the lawn; and a house, a chain-link fence and trees for scenery.
 ##
 ## Every size here is a real-world metre, built at structure_scale times that while the bugs
 ## stay their own size (like the crawlspace). At the default 80 a 17-inch bed is a 34 m
@@ -15,7 +17,7 @@ extends Node3D
 ## they dig like the ground, the wall as sheet metal, and ground probes, spawns and the minimap
 ## treat a bed top as ground.
 
-enum Plant { LETTUCE, RED_LETTUCE, BEAN, PEPPER, MARIGOLD, GRASS }
+enum Plant { LETTUCE, RED_LETTUCE, BEAN, PEPPER, MARIGOLD, GRASS, VINE, LILY, WEED }
 enum Trellis { NONE, ARCHES, OBELISK }
 ## What a bed's wall is made of.
 enum BedWall { METAL, TIMBER, BRICK, STONE }
@@ -299,10 +301,14 @@ func _fill_beds() -> void:
 	)
 	_beds = lay_out_beds(layout_rng, _bed_yard(), _bed_open, _bed_count_scale())
 	var taken: Array[Rect2] = GardenFeatures.footprints(_features)
+	var bed_rects: Array[Rect2] = []
 	for bed: Dictionary in _beds:
-		taken.append(bed_rect(bed))
+		bed_rects.append(bed_rect(bed))
+	taken.append_array(bed_rects)
 	_features.append_array(
-		GardenFeatures.lay_out_after(feature_rng, _bed_yard(), house, _feature_fits, taken)
+		GardenFeatures.lay_out_after(
+			feature_rng, _bed_yard(), house, _feature_fits, taken, _features, bed_rects
+		)
 	)
 	_laid_out = true
 	# The finishes, dealt now for the walls (build deals the same deck again, from the same seed).
@@ -842,15 +848,21 @@ func build() -> void:
 			feature, _center, _s, _dirt_height_at, feature_rng
 		):
 			var size: float = _s * float(plant["size"])
-			var basis: Basis = (
-				Basis(Vector3.UP, feature_rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * size)
-			)
+			var basis: Basis = Basis(Vector3.UP, feature_rng.randf() * TAU)
+			if plant.has("normal"):
+				basis = _facing_basis(plant["normal"]) * basis
+			basis = basis * Basis.from_scale(Vector3.ONE * size)
 			_queue_plant(
 				plant["kind"] as Plant,
 				Transform3D(basis, plant["at"]),
 				Color.WHITE * feature_rng.randf_range(0.88, 1.0)
 			)
 	_commit_plantings()
+	var dressing := Node3D.new()
+	dressing.name = "Features"
+	add_child(dressing)
+	for feature: Dictionary in _features:
+		GardenDressing.build(dressing, feature, _center, _s, _dirt_height_at)
 	_build_lawn()
 	_file_fuel()
 	_file_plant_cells()
@@ -879,6 +891,16 @@ func build() -> void:
 			]
 		)
 	)
+
+
+## A basis whose up is `normal` (a plant growing out of a wall, its leaves facing out).
+static func _facing_basis(normal: Vector3) -> Basis:
+	var up: Vector3 = normal.normalized()
+	var side: Vector3 = Vector3.UP.cross(up)
+	if side.length_squared() < 0.0001:
+		return Basis()
+	side = side.normalized()
+	return Basis(side, up, side.cross(up))
 
 
 func _bed_summary() -> String:
@@ -1115,6 +1137,12 @@ func _plant_mesh(kind: Plant) -> ArrayMesh:
 			_marigold(st)
 		Plant.GRASS:
 			_grass_tuft(st)
+		Plant.VINE:
+			_vine(st)
+		Plant.LILY:
+			_lily(st)
+		Plant.WEED:
+			_weed(st)
 	st.generate_normals()
 	return st.commit()
 
@@ -1253,6 +1281,65 @@ func _grass_tuft(st: SurfaceTool) -> void:
 			0.5,
 			3
 		)
+
+
+## A clump of vine leaves lying nearly flat round its middle (up is out of the wall it climbs),
+## some with a rose on them.
+func _vine(st: SurfaceTool) -> void:
+	var color := Color(0.2, 0.42, 0.16)
+	var edge := Color(0.3, 0.52, 0.22)
+	for index: int in 11:
+		var yaw: float = TAU * index / 11.0 + _rng.randf_range(-0.2, 0.2)
+		var out := Vector3(cos(yaw), 0.0, sin(yaw))
+		var base: Vector3 = (
+			out * _rng.randf_range(0.0, 0.05) + Vector3.UP * _rng.randf_range(0.0, 0.03)
+		)
+		var direction: Vector3 = (out + Vector3.UP * _rng.randf_range(0.05, 0.3)).normalized()
+		_leaf(st, base, direction, _rng.randf_range(0.07, 0.1), 0.05, color, edge, 0.1, 3)
+	if _rng.randf() < 0.5:
+		var rose := Color(0.85, 0.2, 0.3) if _rng.randf() < 0.6 else Color(0.95, 0.85, 0.9)
+		_blob(st, Vector3(0.02, 0.05, -0.02), 0.03, rose, 0.7)
+
+
+## Water lilies: a few round pads flat on the water and a pink flower.
+func _lily(st: SurfaceTool) -> void:
+	var pad := Color(0.22, 0.48, 0.2)
+	for index: int in 4:
+		var yaw: float = TAU * index / 4.0 + _rng.randf_range(-0.4, 0.4)
+		var at := Vector3(cos(yaw), 0.0, sin(yaw)) * _rng.randf_range(0.05, 0.12)
+		var radius: float = _rng.randf_range(0.05, 0.08)
+		# Round but for the notch a lily pad has.
+		for slice: int in 10:
+			var first: float = TAU * slice / 11.0
+			var second: float = TAU * (slice + 1) / 11.0
+			_triangle(
+				st,
+				[
+					at + Vector3(0.0, 0.004, 0.0),
+					at + Vector3(cos(first), 0.0, sin(first)) * radius,
+					at + Vector3(cos(second), 0.0, sin(second)) * radius
+				],
+				[Vector3.UP, Vector3.UP, Vector3.UP],
+				pad * _rng.randf_range(0.9, 1.1)
+			)
+	_blob(st, Vector3(0.0, 0.02, 0.0), 0.03, Color(0.95, 0.6, 0.75), 0.6)
+	_blob(st, Vector3(0.0, 0.035, 0.0), 0.012, Color(0.98, 0.85, 0.2))
+
+
+## A tuft of long, gone-to-seed grass: tall blades, some straw, heads of seed.
+func _weed(st: SurfaceTool) -> void:
+	var straw := Color(0.72, 0.66, 0.4)
+	for index: int in 8:
+		var yaw: float = TAU * index / 8.0 + _rng.randf_range(-0.3, 0.3)
+		var out := Vector3(cos(yaw), 0.0, sin(yaw))
+		var direction: Vector3 = (out * _rng.randf_range(0.1, 0.35) + Vector3.UP).normalized()
+		var length: float = _rng.randf_range(0.16, 0.32)
+		var color: Color = GRASS_COLOR * _rng.randf_range(0.8, 1.0)
+		if _rng.randf() < 0.3:
+			color = straw
+		_leaf(st, Vector3.ZERO, direction, length, 0.012, color, color * 1.1, 0.35, 4)
+		if _rng.randf() < 0.35:
+			_blob(st, direction * length * 0.95, 0.012, straw, 2.2)
 
 
 ## A leaf: a strip `segments` long from `origin` along `direction`, widest in the middle,
