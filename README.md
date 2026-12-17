@@ -189,6 +189,23 @@ single-player game, and the bots stay as backfill for lobbies that do not fill.
 - [ ] NAT traversal (a relay, or Steam networking via GodotSteam) once the game logic is
   replicated over plain ENet on a LAN.
 
+Art from Blender, once the gameplay is settled (everything is built in code until then). The
+models must stay destructible like the rest of the terrain:
+
+- [ ] A Blender add-on that previews a model at the terrain's voxel size (Voxel Remesh at
+  0.0125 m, one game metre at the 1:80 scale) and checks it before export: a closed mesh, real
+  size in metres, origin at the base, materials named after terrain materials (Wood, Stone,
+  Plastic...).
+- [ ] An import step that bakes each model into a grid of distances to its surface, and a unit
+  test that every model in the art folder bakes cleanly.
+- [ ] A new terrain solid that reads a baked grid. The chunks build the model with the ground
+  around it, so it digs, burns and holds water like the house walls, with no seam to the
+  ground. Gaps thinner than a voxel close up.
+- [ ] The Blender mesh drawn over its terrain body with its own textures, with the terrain's
+  surface showing only where it has been dug.
+- [ ] Characters stay animated meshes while alive (baked hit zones, parts that break off), and
+  a dead body is baked into the terrain where it fell: a carcass to tunnel into.
+
 Run
 ---
 
