@@ -34,18 +34,20 @@ const FROG_RETURN_NIGHTS: int = 2
 ## The frog's home: the yard's ground sampled this far apart, kept this far from the house.
 const POND_GRID: float = 6.0
 const POND_HOUSE_MARGIN: float = 30.0
-const ROBIN_FROM_DAY: int = 2
+## Every visitor may come from the first day or night while the game is prototyped (they were
+## day 2, day 3 and night 3); later starts may come back once the days are balanced.
+const ROBIN_FROM_DAY: int = 1
 const ROBIN_CHANCE: float = 0.6
 const ROBIN_FEAST: int = 30
 ## It lands this far from the colony's middle, coming in from this far off.
 const ROBIN_LANDING := Vector2(25.0, 70.0)
 const ROBIN_FROM: float = 450.0
-const CAT_FROM_DAY: int = 3
+const CAT_FROM_DAY: int = 1
 const CAT_CHANCE: float = 0.45
 const CAT_FEAST: int = 60
 ## It comes out this far from the house's wall.
 const CAT_DOOR_OUT: float = 14.0
-const MOLE_FROM_NIGHT: int = 3
+const MOLE_FROM_NIGHT: int = 1
 const MOLE_CHANCE: float = 0.5
 const MOLE_FEAST: int = 24
 ## It starts this far off (across) and this deep under the surface at least.
