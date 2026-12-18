@@ -960,10 +960,14 @@ func _show_mouse_nest() -> void:
 
 
 func _spawn_mouse() -> void:
-	var terrain: Node3D = map.world if map.world != null else map.editable_terrain()
-	_mouse = Mouse.spawn(get_parent(), mouse_nest, map, terrain)
-	_mouse.appetite = mouse_appetite
+	_mouse_at(mouse_nest)
 	_mouse.health.health = clampf(mouse_health, 1.0, Mouse.MAX_HEALTH)
+
+
+func _mouse_at(nest_at: Vector3) -> void:
+	var terrain: Node3D = map.world if map.world != null else map.editable_terrain()
+	_mouse = Mouse.spawn(get_parent(), nest_at, map, terrain)
+	_mouse.appetite = mouse_appetite
 	_mouse.nibbled.connect(_on_mouse_nibbled)
 	_mouse.fled.connect(func() -> void: announce("The mouse bolts for its nest.", 3.0))
 	_mouse.slain.connect(_on_mouse_slain)
@@ -1050,6 +1054,23 @@ func _mouse_dawn() -> void:
 	if _mouse != null and is_instance_valid(_mouse) and not _mouse.is_alive():
 		_mouse.queue_free()
 		_mouse = null
+
+
+## Debug, from the pause menu's Summon (the host's only): a giant of a kind
+## (BurrowGiants.SUMMONS) brought in ahead of `from` along `facing`. A summoned mouse makes its
+## nest where it came (the saved nest stays as it was); the rest are BurrowGiants.summon.
+func summon_giant(kind: String, from: Vector3, facing: Vector3) -> void:
+	if not Authority.is_host() or map == null:
+		return
+	_make_giants()
+	if kind != "mouse":
+		giants.summon(kind, from, facing)
+		return
+	if _mouse != null and is_instance_valid(_mouse):
+		_mouse.queue_free()
+	_mouse_at(giants.summon_spot(from, facing, BurrowGiants.SUMMON_AHEAD["mouse"]))
+	mouse_away = 0
+	announce("Summoned: the mouse.", 3.0)
 
 
 func _settle_giants() -> void:

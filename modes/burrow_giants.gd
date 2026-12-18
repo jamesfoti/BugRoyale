@@ -55,6 +55,13 @@ const MOLE_FROM: float = 90.0
 const MOLE_DEPTH: float = 12.0
 ## Visits come between these shares of the day (or the night, for the mole).
 const VISIT_WINDOW := Vector2(0.12, 0.55)
+## Debug (the pause menu's Summon): the giants that can be called in, and how far ahead of the
+## player each comes (clear of its body); a summoned robin flies in from this far off.
+const SUMMONS: Array[String] = ["mouse", "rat", "frog", "robin", "cat", "mole"]
+const SUMMON_AHEAD: Dictionary = {
+	"mouse": 18.0, "rat": 25.0, "frog": 15.0, "robin": 30.0, "cat": 55.0, "mole": 25.0
+}
+const SUMMON_ROBIN_FROM: float = 150.0
 
 ## Whether any of these giants may come at all (a smoke run's giants=0 keeps them off).
 static var allowed: bool = true
@@ -138,7 +145,10 @@ func tick(_delta: float) -> void:
 		frog.wet = wet
 		frog_health = frog.health.health
 	if _alive(mole):
-		mole.den = _den()
+		# A mole summoned with no queen about keeps the den it was given.
+		var den: Vector3 = _den()
+		if den != Vector3.INF:
+			mole.den = den
 		mole.queen = mode.get("queen") as Node3D
 	_visit(cycle)
 
@@ -244,11 +254,15 @@ func import_state(state: Dictionary) -> void:
 func _spawn_rat() -> void:
 	if rat_nest == Vector3.INF:
 		return
-	rat = Rat.spawn_rat(_parent(), rat_nest, map, _terrain())
+	_rat_at(rat_nest, _house_rect())
 	rat.health.health = clampf(rat_health, 1.0, Rat.RAT_HEALTH)
-	rat.store = Vector3.INF
-	rat.range_rect = _house_rect()
 	rat_away = 0
+
+
+func _rat_at(nest_at: Vector3, range_rect: Rect2) -> void:
+	rat = Rat.spawn_rat(_parent(), nest_at, map, _terrain())
+	rat.store = Vector3.INF
+	rat.range_rect = range_rect
 	rat.slain.connect(_on_rat_slain)
 
 
@@ -294,9 +308,13 @@ func _rat_nest_spot() -> Vector3:
 func _spawn_frog() -> void:
 	if frog_home == Vector3.INF:
 		return
-	frog = Frog.spawn(_parent(), frog_home, map, _terrain())
+	_frog_at(frog_home)
 	frog.health.health = clampf(frog_health, 1.0, Frog.MAX_HEALTH)
 	frog_away = 0
+
+
+func _frog_at(home_at: Vector3) -> void:
+	frog = Frog.spawn(_parent(), home_at, map, _terrain())
 	frog.slain.connect(_on_frog_slain)
 	frog.caught.connect(func() -> void: _tell("frog", "The frog's tongue took a bug.", 2.5, 25.0))
 
@@ -383,13 +401,16 @@ func _send_robin() -> void:
 		var out: Vector3 = Vector3(landing.x - middle_2d.x, 0.0, landing.z - middle_2d.y)
 		if out.length() > 1.0:
 			away = out.normalized().rotated(Vector3.UP, randf_range(-0.6, 0.6))
-	var from: Vector3 = landing + away * ROBIN_FROM + Vector3.UP * Robin.SKY_HEIGHT
+	_robin_in(landing + away * ROBIN_FROM + Vector3.UP * Robin.SKY_HEIGHT, landing)
+	_announce("A robin is coming down by the colony. Get under earth!", 4.0)
+
+
+func _robin_in(from: Vector3, landing: Vector3) -> void:
 	robin = Robin.spawn(_parent(), from, landing, map, _terrain())
 	robin.keep_out = _house_rect()
 	robin.slain.connect(_on_robin_slain)
 	robin.gone.connect(_on_gone.bind("robin"))
 	robin.fled.connect(func() -> void: _announce("The robin takes fright and flies off.", 3.0))
-	_announce("A robin is coming down by the colony. Get under earth!", 4.0)
 
 
 func _on_robin_slain() -> void:
@@ -403,14 +424,17 @@ func _send_cat() -> void:
 	var middle: Vector3 = _colony_middle()
 	if not house.has_area() or middle == Vector3.INF:
 		return
-	var door: Vector3 = _door(house, middle)
+	_cat_out(_door(house, middle), middle)
+	_announce("The cat has been let out. It hunts what moves.", 4.0)
+
+
+func _cat_out(door: Vector3, lure: Vector3) -> void:
 	cat = Cat.spawn(_parent(), door, map, _terrain())
-	cat.keep_out = house
-	cat.lure = middle
+	cat.keep_out = _house_rect()
+	cat.lure = lure
 	cat.slain.connect(_on_cat_slain)
 	cat.gone.connect(_on_gone.bind("cat"))
 	cat.fled.connect(func() -> void: _announce("The cat has had enough and goes in.", 3.0))
-	_announce("The cat has been let out. It hunts what moves.", 4.0)
 
 
 ## Where the cat comes out: the foot of the house's wall nearest the colony, out from it.
@@ -450,13 +474,17 @@ func _send_mole() -> void:
 	var turn: float = roll.randf() * TAU
 	var start: Vector3 = den + Vector3(cos(turn), 0.0, sin(turn)) * MOLE_FROM
 	start.y = minf(_surface(start).y - MOLE_DEPTH, den.y)
+	_mole_in(start, den)
+	_announce("The ground trembles: a mole is digging toward the queen.", 5.0)
+
+
+func _mole_in(start: Vector3, den: Vector3) -> void:
 	mole = Mole.spawn(_parent(), start, den, map, _terrain())
 	mole.queen = mode.get("queen") as Node3D
 	mole.slain.connect(_on_mole_slain)
 	mole.gone.connect(_on_gone.bind("mole"))
 	mole.fled.connect(func() -> void: _announce("The mole turns and digs away.", 3.0))
 	mole.ate_egg.connect(func() -> void: _announce("The mole is eating the queen's eggs!", 3.0))
-	_announce("The ground trembles: a mole is digging toward the queen.", 5.0)
 
 
 func _on_mole_slain() -> void:
@@ -481,6 +509,64 @@ func _on_gone(kind: String) -> void:
 			if mole != null:
 				mole.queue_free()
 			mole = null
+
+
+# --- Summoned (debug) --------------------------------------------------------------------------
+
+
+## Debug, from the pause menu (the host's): a giant of a kind (SUMMONS, but the mouse, which the
+## mode keeps) brought in now, ahead of `from` along `facing`, whatever the day, the seed's roll
+## or the switches. One of the kind already here goes. A summoned rat or frog makes its home
+## where it came (the saved home stays as it was, for the next one); a robin lands there, the
+## cat comes out there and prowls round `from`, and a mole digs up from under it toward the
+## queen (or `from`, with no queen). Nothing is marked visited, so the day's visits still come.
+func summon(kind: String, from: Vector3, facing: Vector3) -> void:
+	var spot: Vector3 = summon_spot(from, facing, float(SUMMON_AHEAD.get(kind, 20.0)))
+	match kind:
+		"rat":
+			_dismiss(rat)
+			var house: Rect2 = _house_rect()
+			_rat_at(spot, house if house.has_point(Vector2(spot.x, spot.z)) else Rect2())
+			rat_away = 0
+		"frog":
+			_dismiss(frog)
+			_frog_at(spot)
+			frog_away = 0
+		"robin":
+			_dismiss(robin)
+			var away: Vector3 = _flat_direction(spot - from, facing)
+			_robin_in(spot + away * SUMMON_ROBIN_FROM + Vector3.UP * Robin.SKY_HEIGHT, spot)
+		"cat":
+			_dismiss(cat)
+			_cat_out(spot, from)
+		"mole":
+			_dismiss(mole)
+			var den: Vector3 = _den()
+			if den == Vector3.INF:
+				den = from
+			_mole_in(Vector3(spot.x, minf(spot.y - MOLE_DEPTH, den.y), spot.z), den)
+		_:
+			return
+	_announce("Summoned: the %s." % kind, 3.0)
+
+
+## The ground `ahead` metres from `from` along `facing` (flattened).
+func summon_spot(from: Vector3, facing: Vector3, ahead: float) -> Vector3:
+	var spot: Vector3 = from + _flat_direction(facing, Vector3.FORWARD) * ahead
+	var ground: Dictionary = map.ground_hit(spot)
+	return ground.position if not ground.is_empty() else _surface(spot)
+
+
+static func _flat_direction(direction: Vector3, fallback: Vector3) -> Vector3:
+	var flat := Vector3(direction.x, 0.0, direction.z)
+	if flat.length() < 0.01:
+		flat = Vector3(fallback.x, 0.0, fallback.z)
+	return flat.normalized() if flat.length() > 0.01 else Vector3.FORWARD
+
+
+static func _dismiss(giant: Variant) -> void:
+	if giant != null and is_instance_valid(giant):
+		(giant as Node).queue_free()
 
 
 # --- Shared ------------------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 extends CanvasLayer
-## Pause overlay: Resume, Settings, Restart, Main Menu, or Quit.
+## Pause overlay: Resume, Settings, Restart, Main Menu, or Quit. In a debug build, Burrow's host
+## also gets Summon: any of the giants brought in ahead of the player, for testing.
 
 const MAIN_MENU_SCENE_PATH: String = "res://scenes/main_menu.tscn"
 
@@ -8,7 +9,12 @@ var _paused: bool = false
 @onready var _panel: PanelContainer = $Panel
 @onready var _resume_button: Button = $Panel/Margin/MainMenu/ResumeButton
 @onready var _stuck_button: Button = $Panel/Margin/MainMenu/StuckButton
+@onready var _summon_button: Button = $Panel/Margin/MainMenu/SummonButton
 @onready var _report_button: Button = $Panel/Margin/MainMenu/ReportButton
+@onready var _main_list: VBoxContainer = $Panel/Margin/MainMenu
+@onready var _summon_list: VBoxContainer = $Panel/Margin/SummonMenu
+@onready var _summon_kinds: VBoxContainer = $Panel/Margin/SummonMenu/Kinds
+@onready var _summon_back_button: Button = $Panel/Margin/SummonMenu/BackButton
 @onready var _settings_button: Button = $Panel/Margin/MainMenu/SettingsButton
 @onready var _reset_button: Button = $Panel/Margin/MainMenu/ResetButton
 @onready var _main_menu_button: Button = $Panel/Margin/MainMenu/MainMenuButton
@@ -22,6 +28,13 @@ func _ready() -> void:
 	_resume_button.pressed.connect(_on_resume_pressed)
 	_stuck_button.pressed.connect(_on_stuck_pressed)
 	_report_button.pressed.connect(_on_report_pressed)
+	_summon_button.pressed.connect(_on_summon_pressed)
+	_summon_back_button.pressed.connect(_show_main_menu)
+	for kind: String in BurrowGiants.SUMMONS:
+		var button := Button.new()
+		button.text = kind.capitalize()
+		button.pressed.connect(_on_summon_kind_pressed.bind(kind))
+		_summon_kinds.add_child(button)
 	_settings_button.pressed.connect(_on_settings_pressed)
 	_reset_button.pressed.connect(_on_reset_pressed)
 	_main_menu_button.pressed.connect(_on_main_menu_pressed)
@@ -64,6 +77,33 @@ func _on_report_closed() -> void:
 	if _paused:
 		visible = true
 		_show_main_menu()
+
+
+## Debug: the mode that can summon giants (Burrow, on the host, in a debug build), else null.
+func _summoning_mode() -> Node:
+	if not OS.is_debug_build() or not Authority.is_host():
+		return null
+	var scene: Node = get_tree().current_scene
+	var mode: Node = scene.get_node_or_null("GameMode") if scene != null else null
+	return mode if mode != null and mode.has_method("summon_giant") else null
+
+
+func _on_summon_pressed() -> void:
+	_main_list.visible = false
+	_summon_list.visible = true
+	_summon_back_button.grab_focus()
+
+
+## Brings the giant in ahead of where the camera looks, and goes back to the game to watch.
+func _on_summon_kind_pressed(kind: String) -> void:
+	var mode: Node = _summoning_mode()
+	var player: Node3D = get_tree().get_first_node_in_group("player") as Node3D
+	if mode == null or player == null:
+		return
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	var facing: Vector3 = -camera.global_basis.z if camera != null else -player.global_basis.z
+	mode.call("summon_giant", kind, player.global_position, facing)
+	_resume()
 
 
 func _on_settings_pressed() -> void:
@@ -160,6 +200,9 @@ func _on_quit_pressed() -> void:
 func _show_main_menu() -> void:
 	_settings_menu.visible = false
 	_panel.visible = true
+	_summon_list.visible = false
+	_main_list.visible = true
+	_summon_button.visible = _summoning_mode() != null
 	_settings_button.grab_focus()
 
 
@@ -176,6 +219,8 @@ func _resume() -> void:
 	visible = false
 	_settings_menu.visible = false
 	_panel.visible = true
+	_summon_list.visible = false
+	_main_list.visible = true
 	get_tree().paused = false
 	_sync_game_mouse_mode()
 
